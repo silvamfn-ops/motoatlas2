@@ -141,7 +141,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       const is3D = modo3DRef.current;
       const targetZoom = isFullMap ? 17.7 : 17.1;
       const height = map.getContainer().clientHeight || 400;
-      const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
+      const isLandscape = (map.getContainer().clientWidth || 0) > height;
+      const offsetTop = Math.round(height * (isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40));
       const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
       map.jumpTo({
         center: [currPos.lng, currPos.lat],
@@ -651,7 +652,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
             ? Math.max(currentZoom, 17.7)
             : Math.min(Math.max(currentZoom, 17.1), 17.6);
           const height = map.getContainer().clientHeight || 400;
-          const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
+          const isLandscape = (map.getContainer().clientWidth || 0) > height;
+      const offsetTop = Math.round(height * (isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40));
           const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
 
           map.jumpTo({
