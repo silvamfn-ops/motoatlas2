@@ -33,6 +33,7 @@ interface MapViewProps {
   seguirMoto?: boolean;
   onUserDragMap?: () => void;
   offlineMapVersion?: number;
+  soMapaExpandido?: boolean;
 }
 
 function deltaAngularCurto(atual: number, alvo: number): number {
@@ -85,6 +86,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   seguirMoto = false,
   onUserDragMap,
   offlineMapVersion = 0,
+  soMapaExpandido = false,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
@@ -103,6 +105,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   const renderedHeadingRef = useRef<number>(safeHeading);
   const seguirMotoRef = useRef<boolean>(seguirMoto);
   const modoHeadingUpRef = useRef<boolean>(modoHeadingUp);
+  const soMapaExpandidoRef = useRef<boolean>(soMapaExpandido);
 
   // Refs de dados mais recentes para repor camadas após troca de estilo (Dia/Noite ou PMTiles)
   const latestDataRef = useRef({
@@ -128,11 +131,30 @@ export const FreeRideView: React.FC<MapViewProps> = ({
 
   useEffect(() => {
     seguirMotoRef.current = seguirMoto;
-  }, [seguirMoto]);
+    const map = mapInstanceRef.current;
+    const currPos = renderedPosRef.current || targetPosRef.current;
+    if (seguirMoto && map && currPos) {
+      const isFullMap = soMapaExpandidoRef.current;
+      const targetZoom = isFullMap ? 17.7 : 17.1;
+      const height = map.getContainer().clientHeight || 400;
+      const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
+      map.jumpTo({
+        center: [currPos.lng, currPos.lat],
+        zoom: targetZoom,
+        bearing: modoHeadingUpRef.current ? renderedHeadingRef.current : 0,
+        pitch: modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 0,
+        padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
+      });
+    }
+  }, [seguirMoto, soMapaExpandido, modoHeadingUp]);
 
   useEffect(() => {
     modoHeadingUpRef.current = modoHeadingUp;
   }, [modoHeadingUp]);
+
+  useEffect(() => {
+    soMapaExpandidoRef.current = soMapaExpandido;
+  }, [soMapaExpandido]);
 
   const sincronizarCamadasVetoriais = (map: maplibregl.Map) => {
     if (!map.isStyleLoaded()) return;
@@ -362,6 +384,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         zoom: 12,
         pitch: 0,
         bearing: 0,
+        pixelRatio: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 3) : 2,
         attributionControl: { compact: true },
         dragRotate: true,
         touchZoomRotate: true,
@@ -373,6 +396,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       });
 
       map.on('style.load', () => {
+        mapReadyRef.current = true;
         sincronizarCamadasVetoriais(map);
       });
 
@@ -545,10 +569,11 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     if (!motoMarkerRef.current) {
       const el = document.createElement('div');
       el.style.cssText = 'width:40px;height:40px;display:flex;align-items:center;justify-content:center;';
+      el.style.cssText = 'width:46px;height:46px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 8px rgba(2,6,23,0.65));';
       el.innerHTML = `
-        <svg viewBox="0 0 40 40" width="40" height="40">
-          <circle cx="20" cy="20" r="17" fill="#020617" fill-opacity="0.92" stroke="#10b981" stroke-width="2.5"/>
-          <polygon points="20,6 30,29 20,23 10,29" fill="#10b981"/>
+        <svg viewBox="0 0 46 46" width="46" height="46">
+          <circle cx="23" cy="23" r="19" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+          <polygon points="23,9 33,31 23,25.5 13,31" fill="#0284c7"/>
         </svg>
       `;
 
@@ -602,17 +627,21 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         motoMarkerRef.current.setRotation(angAtual);
 
         if (seguirMotoRef.current) {
-          const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : 16;
-          const targetZoom = Math.max(currentZoom, 16.2);
+          const isFullMap = soMapaExpandidoRef.current;
+          const minTargetZoom = isFullMap ? 17.7 : 17.1;
+          const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : minTargetZoom;
+          const targetZoom = isFullMap
+            ? Math.max(currentZoom, 17.7)
+            : Math.min(Math.max(currentZoom, 17.1), 17.6);
           const height = map.getContainer().clientHeight || 400;
-          const offsetY = Math.round(height * 0.22);
+          const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
 
           map.jumpTo({
             center: [currPos.lng, currPos.lat],
             zoom: targetZoom,
             bearing: modoHeadingUpRef.current ? angAtual : 0,
-            pitch: modoHeadingUpRef.current ? 42 : 0,
-            padding: { top: 0, bottom: offsetY, left: 0, right: 0 },
+            pitch: modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 0,
+            padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
           });
         }
       }

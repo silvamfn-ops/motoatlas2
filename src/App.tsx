@@ -298,6 +298,7 @@ export default function App() {
   const passosAnunciadosRef = useRef<Set<string>>(new Set());
   const [distanciaAteManobraMetros, setDistanciaAteManobraMetros] = useState<number | null>(null);
   const [seguirMotoNoMapa, setSeguirMotoNoMapa] = useState<boolean>(true);
+  const [recenterTrigger, setRecenterTrigger] = useState<number>(0);
   const [aRecalcularRota, setARecalcularRota] = useState<boolean>(false);
   const [modoTrilhoGpxAtivo, setModoTrilhoGpxAtivo] = useState<boolean>(false);
   const [modoConducaoLivre, setModoConducaoLivre] = useState<boolean>(false);
@@ -2570,7 +2571,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.0.2)
+              Guardar (v2.0.6)
             </button>
           </div>
         </form>
@@ -3878,13 +3879,14 @@ export default function App() {
           })()}
           mostrarTransito={alertasTransitoAtivos && Boolean(tomtomKey.trim())}
           onSelectRota={(id) => setRotaManualId(id)}
-          layoutTrigger={`${soMapaExpandido}-${emNavegacao}-${rotas.length}`}
+          layoutTrigger={`${soMapaExpandido}-${emNavegacao}-${rotas.length}-${recenterTrigger}`}
           modoClaro={mapaClaro}
           mostrarPontosNegros={alertasPontosNegrosAtivos}
           mostrarRadares={alertasRadaresAtivos}
-          seguirMoto={(emNavegacao || modoConducaoLivre) && seguirMotoNoMapa}
+          seguirMoto={seguirMotoNoMapa}
           onUserDragMap={() => setSeguirMotoNoMapa(false)}
           offlineMapVersion={offlineMapVersion}
+          soMapaExpandido={soMapaExpandido}
           onMapClick={(lat, lng) => {
             if (!modoConducaoLivre && (marcarNoMapaAtivo || !destino)) {
               iniciarTrajetoParaDestino({
@@ -3896,7 +3898,172 @@ export default function App() {
           }}
         />
 
-        <div className="absolute top-3 right-3 z-[1000] flex items-center gap-1.5 sm:gap-2">
+        {/* HUD GPS estilo navegação dedicada quando em modo "Só Mapa" */}
+        {soMapaExpandido && (
+          <>
+            {/* Banner Superior de Manobra / Via Atual */}
+            <div className="absolute top-0 inset-x-0 z-[1050] shadow-2xl pointer-events-auto">
+              <div className="bg-[#1e354d]/95 backdrop-blur-md text-white px-3.5 py-2.5 sm:px-5 sm:py-3 flex items-center gap-3.5 border-b border-slate-700/70">
+                <div className="flex flex-col items-center justify-center shrink-0 min-w-[64px]">
+                  {emNavegacao && rotaSelecionada ? (
+                    <>
+                      <ManeuverArrow
+                        tipoManobra={passoAtual?.tipoManobra}
+                        modificador={passoAtual?.modificador}
+                        saidaRotunda={passoAtual?.saidaRotunda}
+                        className="w-10 h-10 sm:w-12 sm:h-12 text-white"
+                      />
+                      <span className="text-lg sm:text-xl font-black tracking-tight text-white leading-none mt-1">
+                        {passoAtual ? distanciaExibidaTexto : 'Agora'}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Navigation className="w-9 h-9 text-sky-300" />
+                      <span className="text-xs font-black uppercase text-sky-200 mt-1">
+                        Livre
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="text-lg sm:text-2xl font-black text-white leading-tight line-clamp-2">
+                    {emNavegacao && rotaSelecionada
+                      ? passoAtual?.instrucao || 'Seguir o trajeto'
+                      : infoViaLivre?.nomeVia || 'Condução Livre'}
+                  </div>
+                  {etiquetaSaidaRotunda && emNavegacao && (
+                    <span className="inline-block mt-1 bg-amber-400 text-slate-950 text-[11px] font-black px-2 py-0.5 rounded-md">
+                      {etiquetaSaidaRotunda}
+                    </span>
+                  )}
+                </div>
+
+                {/* Botão rápido de voz / alertas */}
+                <button
+                  type="button"
+                  onClick={lerAlertasVoz}
+                  title="Ouvir instrução e alertas"
+                  className="w-11 h-11 rounded-full bg-white/95 text-slate-900 shadow-lg flex items-center justify-center shrink-0 active:scale-95"
+                >
+                  <Volume2 className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Sub-faixa escura com rua atual / próxima manobra */}
+              <div className="bg-[#152638]/95 text-slate-100 px-4 py-1.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold border-b border-slate-800">
+                <div className="flex items-center gap-2 min-w-0 truncate">
+                  {emNavegacao && proximoPasso ? (
+                    <>
+                      <ManeuverArrow
+                        tipoManobra={proximoPasso.tipoManobra}
+                        modificador={proximoPasso.modificador}
+                        saidaRotunda={proximoPasso.saidaRotunda}
+                        className="w-4 h-4 text-sky-300 shrink-0"
+                      />
+                      <span className="truncate">
+                        {passoAtual?.rua || proximoPasso.rua || rotaSelecionada?.resumo}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="truncate text-slate-300">
+                      {emNavegacao
+                        ? passoAtual?.rua || rotaSelecionada?.resumo
+                        : 'Mapa 3D em tempo real • Radares e Pontos Negros ativos'}
+                    </span>
+                  )}
+                </div>
+                {emNavegacao && proximoPasso && (
+                  <span className="text-amber-300 font-extrabold text-xs shrink-0">
+                    +{formatarDistanciaNatural(proximoPasso.distanciaMetros)}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Barra Inferior Limpa (Tempo, Distância, Chegada, Velocidade + Limite e Ações) */}
+            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-300 dark:border-slate-800 px-4 py-2.5 sm:px-6 sm:py-3 flex items-center justify-between gap-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
+              {emNavegacao && rotaSelecionada ? (
+                <div className="min-w-0">
+                  <div className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white leading-none">
+                    {rotaSelecionada.tempoEstimadoMin} min
+                  </div>
+                  <div className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-2.5">
+                    <span>{rotaSelecionada.distanciaKm} km</span>
+                    <span>•</span>
+                    <span className="text-emerald-700 dark:text-emerald-400 font-extrabold">
+                      {horaChegadaPrevista}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">
+                    Condução Livre 3D
+                  </div>
+                  <div className="text-sm font-black text-slate-900 dark:text-white truncate">
+                    {infoViaLivre?.nomeVia || 'A acompanhar via'}
+                  </div>
+                </div>
+              )}
+
+              {/* Velocidade GPS + Sinal de Limite */}
+              <div className="flex items-center gap-2.5 shrink-0">
+                <div
+                  className={`px-3 py-1 rounded-xl border-2 text-right ${
+                    emExcesso
+                      ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
+                      : 'bg-slate-900 border-slate-700 text-white'
+                  }`}
+                >
+                  <div className="text-xl sm:text-2xl font-black leading-none">
+                    {velocidadeAtualKmh}
+                  </div>
+                  <div className="text-[9px] font-extrabold uppercase opacity-80">km/h</div>
+                </div>
+
+                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white border-[4px] border-rose-600 flex items-center justify-center shadow">
+                  <span className="text-sm sm:text-base font-black text-slate-950 leading-none">
+                    {limiteVia}
+                  </span>
+                </div>
+              </div>
+
+              {/* Botões rápidos: Voltar ao Cockpit completo / Terminar */}
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSoMapaExpandido(false)}
+                  title="Voltar à vista Cockpit dividida"
+                  className="h-11 px-3 rounded-xl bg-slate-900 text-white border border-slate-700 font-extrabold text-xs flex items-center gap-1.5 shadow"
+                >
+                  <Minimize2 className="w-4 h-4 text-amber-400" />
+                  <span className="hidden sm:inline">Cockpit</span>
+                </button>
+
+                {(emNavegacao || modoConducaoLivre) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      window.speechSynthesis?.cancel();
+                      finalizarEGuardarTelemetria();
+                      setEmNavegacao(false);
+                      setModoConducaoLivre(false);
+                      setSoMapaExpandido(false);
+                    }}
+                    title="Terminar e Guardar GPX"
+                    className="w-11 h-11 rounded-xl bg-slate-200 hover:bg-rose-600 text-slate-800 hover:text-white font-black flex items-center justify-center transition-colors"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+
+        <div className={`absolute ${soMapaExpandido ? 'top-28 sm:top-32' : 'top-3'} right-3 z-[1000] flex items-center gap-1.5 sm:gap-2`}>
           <button
             onClick={() => { void ativarBussolaDispositivo(); setModoHeadingUp(!modoHeadingUp); }}
             title={modoHeadingUp ? 'Orientação: Sentido da Marcha (Heading-Up)' : 'Orientação: Norte Fixo'}
@@ -3960,20 +4127,31 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => atualizarGPS(false)}
-            title="Recentrar GPS na Mota"
+            onClick={() => {
+              setSeguirMotoNoMapa(true);
+              setRecenterTrigger((c) => c + 1);
+              atualizarGPS(true);
+            }}
+            title="Seguir / Recentrar GPS na Mota"
             className={`h-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center gap-1.5 shadow-xl ${
-              (emNavegacao || modoConducaoLivre) && !seguirMotoNoMapa
+              !seguirMotoNoMapa
                 ? 'px-3.5 border-emerald-400 text-emerald-300 font-extrabold text-xs animate-pulse'
-                : 'w-12 border-slate-600 text-emerald-400'
+                : 'w-12 border-emerald-500 text-emerald-400'
             }`}
           >
             <LocateFixed className="w-5 h-5" />
-            {(emNavegacao || modoConducaoLivre) && !seguirMotoNoMapa && <span>Recentrar</span>}
+            {!seguirMotoNoMapa && <span>Seguir Mota</span>}
           </button>
 
           <button
-            onClick={() => setSoMapaExpandido(!soMapaExpandido)}
+            onClick={() => {
+              const proximo = !soMapaExpandido;
+              setSoMapaExpandido(proximo);
+              if (proximo) {
+                setSeguirMotoNoMapa(true);
+                setRecenterTrigger((c) => c + 1);
+              }
+            }}
             className="h-12 px-3.5 sm:px-4 rounded-2xl bg-slate-900/95 border-2 border-amber-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-xl"
           >
             {soMapaExpandido ? (
