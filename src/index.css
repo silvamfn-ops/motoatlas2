@@ -85,3 +85,23 @@ select option {
 .animate-logo-pulse {
   animation: pulseSlow 2.2s ease-in-out infinite;
 }
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: #020617;
+}
+
+.safe-top-hud {
+  top: max(0.5rem, env(safe-area-inset-top, 0.5rem));
+}
+
+.safe-bottom-hud {
+  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0.375rem));
+}

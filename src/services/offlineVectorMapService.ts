@@ -650,22 +650,46 @@ export function construirEstiloVetorialMapLibre(
       {
         id: 'background',
         type: 'background',
-        paint: { 'background-color': bgCor },
+        paint: { 'background-color': dark ? '#080e1c' : '#e9edf2' },
+      },
+      {
+        id: 'landuse-residential',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'landuse',
+        filter: ['in', 'class', 'residential', 'suburb', 'commercial', 'industrial'],
+        paint: {
+          'fill-color': dark ? '#0d1526' : '#f1f5f9',
+          'fill-opacity': 0.65,
+        },
       },
       {
         id: 'landuse-parks',
         type: 'fill',
         source: 'openmaptiles',
         'source-layer': 'landuse',
-        filter: ['in', 'class', 'park', 'wood', 'forest', 'grass'],
-        paint: { 'fill-color': parqueCor, 'fill-opacity': 0.7 },
+        filter: ['in', 'class', 'park', 'wood', 'forest', 'grass', 'cemetery', 'stadium'],
+        paint: { 'fill-color': dark ? '#0b2620' : '#bbf7d0', 'fill-opacity': 0.85 },
       },
       {
         id: 'water',
         type: 'fill',
         source: 'openmaptiles',
         'source-layer': 'water',
-        paint: { 'fill-color': aguaCor },
+        paint: {
+          'fill-color': dark ? '#0c2d57' : '#7dd3fc',
+          'fill-outline-color': dark ? '#38bdf8' : '#0284c7',
+        },
+      },
+      {
+        id: 'waterway',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'waterway',
+        paint: {
+          'line-color': dark ? '#0c2d57' : '#7dd3fc',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 15, 4],
+        },
       },
       modo3D
         ? ({
@@ -686,7 +710,7 @@ export function construirEstiloVetorialMapLibre(
                 ['coalesce', ['get', 'render_height'], 12],
               ],
               'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-              'fill-extrusion-opacity': 0.72,
+              'fill-extrusion-opacity': 0.78,
             },
           } as LayerSpecification)
         : ({
@@ -696,21 +720,59 @@ export function construirEstiloVetorialMapLibre(
             'source-layer': 'building',
             minzoom: 13.5,
             paint: {
-              'fill-color': edificioCor,
+              'fill-color': dark ? '#141e33' : '#dce3ec',
               'fill-outline-color': dark ? '#334155' : '#94a3b8',
-              'fill-opacity': 0.65,
+              'fill-opacity': 0.85,
             },
           } as LayerSpecification),
+      {
+        id: 'roads-path-pedestrian',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'path', 'pedestrian', 'footway', 'cycleway'],
+        minzoom: 14,
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#334155' : '#cbd5e1',
+          'line-dasharray': [2, 2],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.2, 17, 3.2],
+        },
+      },
+      {
+        id: 'roads-minor-casing',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'minor', 'service', 'track', 'unclassified', 'residential', 'living_street'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#020617' : '#64748b',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.2, 15, 7.6, 18, 16.5],
+        },
+      },
       {
         id: 'roads-minor',
         type: 'line',
         source: 'openmaptiles',
         'source-layer': 'transportation',
-        filter: ['in', 'class', 'minor', 'service', 'track'],
+        filter: ['in', 'class', 'minor', 'service', 'track', 'unclassified', 'residential', 'living_street'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ruaLocalCor,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 4.5, 18, 11],
+          'line-color': dark ? '#334155' : '#ffffff',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.3, 15, 5.4, 18, 13.0],
+        },
+      },
+      {
+        id: 'roads-secondary-casing',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'secondary', 'tertiary'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#020617' : '#78350f',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.4, 14, 8.4, 17, 17.5],
         },
       },
       {
@@ -721,8 +783,20 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'secondary', 'tertiary'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': ruaSecundariaCor,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 5, 17, 12],
+          'line-color': dark ? '#475569' : '#fef08a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 14, 6.2, 17, 14.0],
+        },
+      },
+      {
+        id: 'roads-primary-casing',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'primary', 'trunk'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#020617' : '#7c2d12',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 2.8, 13, 9.2, 16, 18.5],
         },
       },
       {
@@ -733,8 +807,20 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'primary', 'trunk'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': estradaNacionalCor,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.5, 13, 5.5, 16, 13],
+          'line-color': dark ? '#b45309' : '#f59e0b',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.8, 13, 6.8, 16, 15.0],
+        },
+      },
+      {
+        id: 'roads-motorway-casing',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['==', 'class', 'motorway'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': dark ? '#e0f2fe' : '#0c4a6e',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.0, 12, 9.6, 16, 19.5],
         },
       },
       {
@@ -745,8 +831,21 @@ export function construirEstiloVetorialMapLibre(
         filter: ['==', 'class', 'motorway'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': autoestradaCor,
-          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 12, 6, 16, 14],
+          'line-color': dark ? '#0284c7' : '#0ea5e9',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.0, 12, 7.2, 16, 16.0],
+        },
+      },
+      {
+        id: 'railway-line',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['==', 'class', 'rail'],
+        minzoom: 11,
+        paint: {
+          'line-color': dark ? '#64748b' : '#475569',
+          'line-dasharray': [3, 3],
+          'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 16, 3.0],
         },
       },
       {
@@ -754,17 +853,20 @@ export function construirEstiloVetorialMapLibre(
         type: 'symbol',
         source: 'openmaptiles',
         'source-layer': 'transportation_name',
-        minzoom: 11.5,
+        minzoom: 12,
         layout: {
           'symbol-placement': 'line',
+          'symbol-spacing': 320,
           'text-font': ['Noto Sans Regular'],
           'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name'], ['get', 'ref']],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 13],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10.5, 16, 13.5],
+          'text-padding': 8,
+          'text-max-angle': 28,
         },
         paint: {
           'text-color': textoCor,
           'text-halo-color': textoHalo,
-          'text-halo-width': 1.5,
+          'text-halo-width': 2.0,
         },
       },
       {
@@ -776,12 +878,13 @@ export function construirEstiloVetorialMapLibre(
         layout: {
           'text-font': ['Noto Sans Bold'],
           'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 16],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11.5, 13, 16],
+          'text-padding': 10,
         },
         paint: {
           'text-color': textoCor,
           'text-halo-color': textoHalo,
-          'text-halo-width': 1.8,
+          'text-halo-width': 2.2,
         },
       },
     ];

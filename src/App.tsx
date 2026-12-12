@@ -2610,7 +2610,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.1.0)
+              Guardar (v2.1.1)
             </button>
           </div>
         </form>
@@ -3942,7 +3942,7 @@ export default function App() {
         {soMapaExpandido && (
           <>
             {/* Cartão Superior Esquerdo de Manobra (compacto em horizontal para maximizar a área de mapa visível) */}
-            <div className="absolute top-2.5 left-2.5 right-14 landscape:right-auto landscape:w-[235px] sm:landscape:w-[265px] z-[1050] rounded-2xl overflow-hidden shadow-2xl border border-slate-700/80 pointer-events-auto">
+            <div className="absolute safe-top-hud left-2.5 right-16 landscape:right-auto landscape:w-[235px] sm:landscape:w-[265px] z-[1050] rounded-2xl overflow-hidden shadow-2xl border border-slate-700/80 pointer-events-auto">
               <div className="bg-[#182c42]/95 backdrop-blur-md text-white px-3 py-2 flex items-center gap-2.5">
                 <div className="flex flex-col items-center justify-center shrink-0 min-w-[48px]">
                   {emNavegacao && rotaSelecionada ? (
@@ -4013,8 +4013,8 @@ export default function App() {
               </div>
             </div>
 
-            {/* Barra Inferior Compacta estilo Waze (Velocidade + Limite à esquerda, Tempo/Chegada/Km ao centro, Voz + Sair à direita) */}
-            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 py-1.5 flex items-center justify-between gap-2 shadow-[0_-6px_20px_rgba(0,0,0,0.45)]">
+            {/* Barra Inferior Compacta estilo Waze (Velocidade + Limite à esquerda, Tempo/Chegada/Km ao centro, Voz + Voltar Cockpit à direita) */}
+            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 pt-1.5 safe-bottom-hud flex items-center justify-between gap-2 shadow-[0_-6px_20px_rgba(0,0,0,0.45)]">
               {/* Esquerda: Velocímetro + Sinal de Limite */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <div
@@ -4071,29 +4071,21 @@ export default function App() {
                   <Volume2 className="w-4 h-4" />
                 </button>
 
-                {(emNavegacao || modoConducaoLivre) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.speechSynthesis?.cancel();
-                      finalizarEGuardarTelemetria();
-                      setEmNavegacao(false);
-                      setModoConducaoLivre(false);
-                      setSoMapaExpandido(false);
-                    }}
-                    title="Terminar e Guardar GPX"
-                    className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-800 hover:bg-rose-600 border border-slate-600 text-slate-200 hover:text-white flex items-center justify-center transition-colors"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setSoMapaExpandido(false)}
+                  title="Voltar ao Modo Cockpit"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-800 hover:bg-amber-500 border border-slate-600 text-slate-200 hover:text-slate-950 flex items-center justify-center transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
           </>
         )}
 
         {/* Aba / Gaveta Retrátil de Ferramentas do Mapa (sempre cabe no ecrã e deixa o mapa limpo) */}
-        <div className="absolute top-2.5 right-2.5 z-[1100] flex flex-col items-end gap-1.5 pointer-events-none">
+        <div className="absolute safe-top-hud right-2.5 z-[1100] flex flex-col items-end gap-1.5 pointer-events-none">
           <div className="flex items-center gap-1.5 pointer-events-auto">
             {!seguirMotoNoMapa && (
               <button
@@ -4271,6 +4263,25 @@ export default function App() {
                 <LocateFixed className="w-4 h-4" />
                 <span>Recentrar na Mota</span>
               </button>
+
+              {/* Terminar Viagem / Condução Livre */}
+              {(emNavegacao || modoConducaoLivre) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.speechSynthesis?.cancel();
+                    finalizarEGuardarTelemetria();
+                    setEmNavegacao(false);
+                    setModoConducaoLivre(false);
+                    setSoMapaExpandido(false);
+                    setMenuMapaAberto(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-rose-600/25 border border-rose-500/70 text-rose-200 font-extrabold text-xs flex items-center gap-2"
+                >
+                  <Power className="w-4 h-4" />
+                  <span>Terminar & Guardar GPX</span>
+                </button>
+              )}
             </div>
           )}
         </div>
