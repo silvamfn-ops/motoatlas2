@@ -1,0 +1,709 @@
+import { FileSource, PMTiles, Protocol } from 'pmtiles';
+import type { StyleSpecification } from 'maplibre-gl';
+
+export interface RegiaoOfflinePMTiles {
+  id: string;
+  nomeRegiao: string;
+  nomeFicheiro: string;
+  tamanhoBytes: number;
+  dataImportacaoISO: string;
+  bounds?: [number, number, number, number]; // [minLon, minLat, maxLon, maxLat]
+  minZoom?: number;
+  maxZoom?: number;
+  origemPersistente: 'indexeddb' | 'sessao_ficheiros';
+}
+
+export interface PresetRegiaoIberia {
+  id: string;
+  nome: string;
+  descricao: string;
+  bboxCmd: string;
+  tamanhoEstimado: string;
+}
+
+export const REGIOES_IBERIA_PRESETS: PresetRegiaoIberia[] = [
+  {
+    id: 'portugal',
+    nome: 'Portugal Continental',
+    descricao: 'Todo o território continental de Portugal (Norte a Algarve)',
+    bboxCmd: '--bbox=-9.55,36.95,-6.18,42.16 --maxzoom=14',
+    tamanhoEstimado: '~275 MB',
+  },
+  {
+    id: 'andaluzia',
+    nome: 'Andaluzia (Espanha)',
+    descricao: 'Sevilha, Córdoba, Málaga, Granada, Ronda, Cádiz e Huelva',
+    bboxCmd: '--bbox=-7.55,35.98,-1.60,38.75 --maxzoom=14',
+    tamanhoEstimado: '~260 MB',
+  },
+  {
+    id: 'extremadura',
+    nome: 'Extremadura (Espanha)',
+    descricao: 'Zafra, Mérida, Badajoz, Cáceres e Serra de Gredos',
+    bboxCmd: '--bbox=-7.55,37.90,-4.65,40.50 --maxzoom=14',
+    tamanhoEstimado: '~95 MB',
+  },
+  {
+    id: 'galiza',
+    nome: 'Galiza (Espanha)',
+    descricao: 'Vigo, Santiago de Compostela, A Coruña, Lugo e Ourense',
+    bboxCmd: '--bbox=-9.32,41.80,-6.72,43.80 --maxzoom=14',
+    tamanhoEstimado: '~125 MB',
+  },
+  {
+    id: 'sul_franca',
+    nome: 'Pirenéus & Sul de França',
+    descricao: 'Pirenéus Atlânticos, Toulouse, Perpignan e Costa Mediterrânica',
+    bboxCmd: '--bbox=-1.80,42.30,4.50,44.20 --maxzoom=14',
+    tamanhoEstimado: '~290 MB',
+  },
+];
+
+const DB_NAME = 'motoatlas_offline_regions_db';
+const STORE_NAME = 'pmtiles_regions';
+const LISTA_REGIOES_KEY = 'motoatlas_pmtiles_regioes_v2';
+const CATALOGO_URLS_KEY = 'motoatlas_pmtiles_urls_v2';
+
+let pmtilesProtocolInstance: Protocol | null = null;
+const archivesAtivos = new Map<string, PMTiles>();
+let regioesCache: RegiaoOfflinePMTiles[] = [];
+
+function abrirDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function guardarBlobRegiaoIDB(id: string, blob: Blob): Promise<void> {
+  const db = await abrirDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).put(blob, id);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error);
+    };
+  });
+}
+
+async function lerBlobRegiaoIDB(id: string): Promise<Blob | null> {
+  try {
+    const db = await abrirDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => {
+        db.close();
+        resolve((req.result as Blob) || null);
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function removerBlobRegiaoIDB(id: string): Promise<void> {
+  try {
+    const db = await abrirDB();
+    return new Promise((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // ignora
+  }
+}
+
+export function carregarUrlsCatalogoRegioes(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(CATALOGO_URLS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function guardarUrlsCatalogoRegioes(urls: Record<string, string>): void {
+  try {
+    localStorage.setItem(CATALOGO_URLS_KEY, JSON.stringify(urls));
+  } catch {
+    // ignora
+  }
+}
+
+export function obterRegioesOfflineGuardadas(): RegiaoOfflinePMTiles[] {
+  if (regioesCache.length > 0) return regioesCache;
+  try {
+    const raw = localStorage.getItem(LISTA_REGIOES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistirMetadadosRegioes(lista: RegiaoOfflinePMTiles[]): void {
+  regioesCache = lista;
+  const apenasPersistentes = lista.filter((r) => r.origemPersistente === 'indexeddb');
+  try {
+    localStorage.setItem(LISTA_REGIOES_KEY, JSON.stringify(apenasPersistentes));
+  } catch {
+    // ignora
+  }
+}
+
+export function formatarTamanhoMB(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB';
+  if (bytes >= 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+  return `${Math.round(bytes / (1024 * 1024))} MB`;
+}
+
+function inferirNomeRegiao(nomeFicheiro: string, nomeExplicit?: string): string {
+  if (nomeExplicit && nomeExplicit.trim()) return nomeExplicit.trim();
+  const base = nomeFicheiro.replace(/\.pmtiles$/i, '').replace(/[_-]+/g, ' ').trim();
+  if (!base) return 'Região Offline';
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/**
+ * Inicializa o protocolo pmtiles:// no MapLibre GL e restaura todas as regiões
+ * guardadas anteriormente no armazenamento local do dispositivo.
+ */
+export async function inicializarProtocoloPMTiles(
+  maplibreModule: typeof import('maplibre-gl')
+): Promise<RegiaoOfflinePMTiles[]> {
+  if (!pmtilesProtocolInstance) {
+    pmtilesProtocolInstance = new Protocol();
+    maplibreModule.addProtocol('pmtiles', pmtilesProtocolInstance.tile);
+  }
+
+  const metadados = obterRegioesOfflineGuardadas();
+  const restauradas: RegiaoOfflinePMTiles[] = [];
+
+  for (const meta of metadados) {
+    if (archivesAtivos.has(meta.id)) {
+      restauradas.push(meta);
+      continue;
+    }
+    const blob = await lerBlobRegiaoIDB(meta.id);
+    if (!blob) continue;
+
+    try {
+      const fileObj = new File([blob], meta.nomeFicheiro, {
+        type: 'application/octet-stream',
+      });
+      const archive = new PMTiles(new FileSource(fileObj));
+      await archive.getHeader();
+      archivesAtivos.set(meta.id, archive);
+      pmtilesProtocolInstance.add(archive);
+      restauradas.push(meta);
+    } catch {
+      // ignora registo corrompido
+    }
+  }
+
+  persistirMetadadosRegioes(restauradas);
+  return restauradas;
+}
+
+/**
+ * Regista um File/Blob .pmtiles (vindo da app Ficheiros ou de um download direto por URL)
+ * como uma nova região na biblioteca offline multi-região.
+ */
+export async function registarArquivoPMTilesRegiao(
+  file: File,
+  maplibreModule: typeof import('maplibre-gl'),
+  opcoes?: {
+    regiaoId?: string;
+    nomeRegiao?: string;
+    onProgresso?: (msg: string) => void;
+  }
+): Promise<RegiaoOfflinePMTiles[]> {
+  if (!pmtilesProtocolInstance) {
+    pmtilesProtocolInstance = new Protocol();
+    maplibreModule.addProtocol('pmtiles', pmtilesProtocolInstance.tile);
+  }
+
+  opcoes?.onProgresso?.('A validar estrutura vetorial PMTiles...');
+  const archive = new PMTiles(new FileSource(file));
+  const header = await archive.getHeader();
+
+  const id = opcoes?.regiaoId || `reg_${file.name.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
+  archivesAtivos.set(id, archive);
+  pmtilesProtocolInstance.add(archive);
+
+  if (navigator.storage && typeof navigator.storage.persist === 'function') {
+    try {
+      await navigator.storage.persist();
+    } catch {
+      // ignora
+    }
+  }
+
+  let origemPersistente: 'indexeddb' | 'sessao_ficheiros' = 'sessao_ficheiros';
+  try {
+    opcoes?.onProgresso?.(`A gravar ${formatarTamanhoMB(file.size)} na memória offline do iPhone...`);
+    await guardarBlobRegiaoIDB(id, file);
+    origemPersistente = 'indexeddb';
+  } catch {
+    origemPersistente = 'sessao_ficheiros';
+  }
+
+  const novaRegiao: RegiaoOfflinePMTiles = {
+    id,
+    nomeRegiao: inferirNomeRegiao(file.name, opcoes?.nomeRegiao),
+    nomeFicheiro: file.name,
+    tamanhoBytes: file.size,
+    dataImportacaoISO: new Date().toISOString(),
+    bounds: [header.minLon, header.minLat, header.maxLon, header.maxLat],
+    minZoom: header.minZoom,
+    maxZoom: header.maxZoom,
+    origemPersistente,
+  };
+
+  const existentes = obterRegioesOfflineGuardadas().filter((r) => r.id !== id);
+  const atualizada = [novaRegiao, ...existentes];
+  persistirMetadadosRegioes(atualizada);
+  return atualizada;
+}
+
+/**
+ * Descarrega um ficheiro regional .pmtiles diretamente a partir de um URL HTTPS
+ * com leitura em streaming e atualização contínua de progresso (% e MB descarregados).
+ */
+export async function descarregarRegiaoPMTilesPorUrl(
+  url: string,
+  maplibreModule: typeof import('maplibre-gl'),
+  opcoes?: {
+    regiaoId?: string;
+    nomeRegiao?: string;
+    signal?: AbortSignal;
+    onProgresso?: (percentagem: number | null, textoEstado: string) => void;
+  }
+): Promise<RegiaoOfflinePMTiles[]> {
+  const urlLimpo = url.trim();
+  if (!urlLimpo.startsWith('http://') && !urlLimpo.startsWith('https://')) {
+    throw new Error('Introduz um link HTTPS válido para o ficheiro .pmtiles.');
+  }
+
+  opcoes?.onProgresso?.(0, 'A ligar ao servidor de mapas...');
+  const response = await fetch(urlLimpo, { signal: opcoes?.signal });
+  if (!response.ok) {
+    throw new Error(`O servidor devolveu erro HTTP ${response.status}.`);
+  }
+
+  const contentLengthHeader = response.headers.get('content-length');
+  const totalBytes = contentLengthHeader ? parseInt(contentLengthHeader, 10) : 0;
+
+  if (!response.body) {
+    const blob = await response.blob();
+    const nomeExtraido =
+      urlLimpo.split('/').pop()?.split('?')[0] || `${opcoes?.regiaoId || 'regiao'}.pmtiles`;
+    const file = new File([blob], nomeExtraido.endsWith('.pmtiles') ? nomeExtraido : `${nomeExtraido}.pmtiles`, {
+      type: 'application/octet-stream',
+    });
+    return registarArquivoPMTilesRegiao(file, maplibreModule, {
+      regiaoId: opcoes?.regiaoId,
+      nomeRegiao: opcoes?.nomeRegiao,
+      onProgresso: (msg) => opcoes?.onProgresso?.(100, msg),
+    });
+  }
+
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let bytesRecebidos = 0;
+  let ultimoReportMs = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      bytesRecebidos += value.byteLength;
+      const now = performance.now();
+      if (now - ultimoReportMs > 180) {
+        ultimoReportMs = now;
+        if (totalBytes > 0) {
+          const pct = Math.min(99, Math.round((bytesRecebidos / totalBytes) * 100));
+          opcoes?.onProgresso?.(
+            pct,
+            `A descarregar: ${pct}% (${formatarTamanhoMB(bytesRecebidos)} / ${formatarTamanhoMB(totalBytes)})`
+          );
+        } else {
+          opcoes?.onProgresso?.(
+            null,
+            `A descarregar: ${formatarTamanhoMB(bytesRecebidos)} recebidos...`
+          );
+        }
+      }
+    }
+  }
+
+  const nomeExtraido =
+    urlLimpo.split('/').pop()?.split('?')[0] || `${opcoes?.regiaoId || 'regiao'}.pmtiles`;
+  const nomeFinal = nomeExtraido.endsWith('.pmtiles') ? nomeExtraido : `${nomeExtraido}.pmtiles`;
+  const file = new File(chunks as BlobPart[], nomeFinal, {
+    type: 'application/octet-stream',
+  });
+
+  return registarArquivoPMTilesRegiao(file, maplibreModule, {
+    regiaoId: opcoes?.regiaoId,
+    nomeRegiao: opcoes?.nomeRegiao,
+    onProgresso: (msg) => opcoes?.onProgresso?.(100, msg),
+  });
+}
+
+export async function removerRegiaoPMTiles(id: string): Promise<RegiaoOfflinePMTiles[]> {
+  archivesAtivos.delete(id);
+  await removerBlobRegiaoIDB(id);
+  const restante = obterRegioesOfflineGuardadas().filter((r) => r.id !== id);
+  persistirMetadadosRegioes(restante);
+  return restante;
+}
+
+export function isPMTilesOfflineAtivo(): boolean {
+  return archivesAtivos.size > 0 && regioesCache.length > 0;
+}
+
+/**
+ * Seleciona automaticamente a região PMTiles correspondente às coordenadas GPS atuais
+ * (ex.: ao passar de Portugal para Extremadura ou Andaluzia), devolvendo o nome do ficheiro ativo.
+ */
+export function selecionarArquivoRegiaoParaPosicao(
+  lat?: number,
+  lng?: number
+): string | null {
+  if (regioesCache.length === 0) return null;
+  if (
+    typeof lat === 'number' &&
+    typeof lng === 'number' &&
+    Number.isFinite(lat) &&
+    Number.isFinite(lng)
+  ) {
+    // Procurar a região mais específica (menor área de bounding box) que contém o ponto GPS
+    const candidatas = regioesCache.filter((r) => {
+      if (!r.bounds) return true;
+      const [minLon, minLat, maxLon, maxLat] = r.bounds;
+      return lng >= minLon && lng <= maxLon && lat >= minLat && lat <= maxLat;
+    });
+    if (candidatas.length > 0) {
+      candidatas.sort((a, b) => {
+        const areaA = a.bounds
+          ? (a.bounds[2] - a.bounds[0]) * (a.bounds[3] - a.bounds[1])
+          : Infinity;
+        const areaB = b.bounds
+          ? (b.bounds[2] - b.bounds[0]) * (b.bounds[3] - b.bounds[1])
+          : Infinity;
+        return areaA - areaB;
+      });
+      return candidatas[0].nomeFicheiro;
+    }
+  }
+  return regioesCache[0].nomeFicheiro;
+}
+
+export function getNomeArquivoPMTilesAtivo(): string {
+  return regioesCache[0]?.nomeFicheiro || 'iberia.pmtiles';
+}
+
+/**
+ * Gera o estilo vetorial MapLibre GL (60 fps GPU) compatível tanto com:
+ * 1) Regiões PMTiles offline locais (Protomaps / OpenStreetMap schema)
+ * 2) Tiles vetoriais online gratuitos (OpenFreeMap) quando não há ficheiro local
+ */
+export function construirEstiloVetorialMapLibre(
+  modoClaro: boolean,
+  usarPMTilesOffline: boolean,
+  nomeArquivoPMTiles: string = 'iberia.pmtiles'
+): StyleSpecification {
+  const dark = !modoClaro;
+
+  const bgCor = dark ? '#050914' : '#eef2ea';
+  const aguaCor = dark ? '#0b2545' : '#bae6fd';
+  const parqueCor = dark ? '#091e1a' : '#dcfce7';
+  const edificioCor = dark ? '#111827' : '#e2e8f0';
+  const ruaLocalCor = dark ? '#1e293b' : '#ffffff';
+  const ruaSecundariaCor = dark ? '#334155' : '#fef08a';
+  const estradaNacionalCor = dark ? '#92400e' : '#f59e0b';
+  const autoestradaCor = dark ? '#0369a1' : '#0284c7';
+  const textoCor = dark ? '#f8fafc' : '#0f172a';
+  const textoHalo = dark ? '#020617' : '#ffffff';
+
+  if (usarPMTilesOffline) {
+    return {
+      version: 8,
+      name: dark ? 'MotoAtlas Regional Offline Dark' : 'MotoAtlas Regional Offline Day',
+      sources: {
+        protomaps: {
+          type: 'vector',
+          url: `pmtiles://${nomeArquivoPMTiles}`,
+          attribution: '&copy; OpenStreetMap • PMTiles Offline',
+        },
+      },
+      layers: [
+        {
+          id: 'background',
+          type: 'background',
+          paint: { 'background-color': bgCor },
+        },
+        {
+          id: 'landuse-parks',
+          type: 'fill',
+          source: 'protomaps',
+          'source-layer': 'landuse',
+          filter: ['in', 'pmap:kind', 'park', 'forest', 'nature_reserve', 'wood'],
+          paint: { 'fill-color': parqueCor, 'fill-opacity': 0.7 },
+        },
+        {
+          id: 'water',
+          type: 'fill',
+          source: 'protomaps',
+          'source-layer': 'water',
+          paint: { 'fill-color': aguaCor },
+        },
+        {
+          id: 'buildings',
+          type: 'fill',
+          source: 'protomaps',
+          'source-layer': 'buildings',
+          minzoom: 14,
+          paint: {
+            'fill-color': edificioCor,
+            'fill-opacity': 0.55,
+          },
+        },
+        {
+          id: 'roads-minor',
+          type: 'line',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service'],
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': ruaLocalCor,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.8, 15, 4, 18, 10],
+          },
+        },
+        {
+          id: 'roads-major',
+          type: 'line',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          filter: ['in', 'pmap:kind', 'medium_road', 'major_road'],
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': [
+              'case',
+              ['==', ['get', 'pmap:kind'], 'major_road'],
+              estradaNacionalCor,
+              ruaSecundariaCor,
+            ],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.2, 13, 4.5, 17, 12],
+          },
+        },
+        {
+          id: 'roads-highway',
+          type: 'line',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          filter: ['==', 'pmap:kind', 'highway'],
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': autoestradaCor,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 12, 5.5, 16, 14],
+          },
+        },
+        {
+          id: 'road-labels',
+          type: 'symbol',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          minzoom: 12,
+          layout: {
+            'symbol-placement': 'line',
+            'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name'], ['get', 'ref']],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 13],
+            'text-max-angle': 30,
+          },
+          paint: {
+            'text-color': textoCor,
+            'text-halo-color': textoHalo,
+            'text-halo-width': 1.5,
+          },
+        },
+        {
+          id: 'place-labels',
+          type: 'symbol',
+          source: 'protomaps',
+          'source-layer': 'places',
+          minzoom: 7,
+          layout: {
+            'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
+            'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 16],
+          },
+          paint: {
+            'text-color': textoCor,
+            'text-halo-color': textoHalo,
+            'text-halo-width': 1.8,
+          },
+        },
+      ],
+    };
+  }
+
+  return {
+    version: 8,
+    name: dark ? 'MotoAtlas Vector Dark' : 'MotoAtlas Vector Day',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: {
+      openmaptiles: {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet',
+        attribution: '&copy; OpenStreetMap • OpenFreeMap Vector',
+      },
+    },
+    layers: [
+      {
+        id: 'background',
+        type: 'background',
+        paint: { 'background-color': bgCor },
+      },
+      {
+        id: 'landuse-parks',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'landuse',
+        filter: ['in', 'class', 'park', 'wood', 'forest', 'grass'],
+        paint: { 'fill-color': parqueCor, 'fill-opacity': 0.7 },
+      },
+      {
+        id: 'water',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'water',
+        paint: { 'fill-color': aguaCor },
+      },
+      {
+        id: 'buildings',
+        type: 'fill',
+        source: 'openmaptiles',
+        'source-layer': 'building',
+        minzoom: 14,
+        paint: {
+          'fill-color': edificioCor,
+          'fill-opacity': 0.55,
+        },
+      },
+      {
+        id: 'roads-minor',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'minor', 'service', 'track'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ruaLocalCor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1, 15, 4.5, 18, 11],
+        },
+      },
+      {
+        id: 'roads-secondary',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'secondary', 'tertiary'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': ruaSecundariaCor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.2, 14, 5, 17, 12],
+        },
+      },
+      {
+        id: 'roads-primary',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['in', 'class', 'primary', 'trunk'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': estradaNacionalCor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.5, 13, 5.5, 16, 13],
+        },
+      },
+      {
+        id: 'roads-motorway',
+        type: 'line',
+        source: 'openmaptiles',
+        'source-layer': 'transportation',
+        filter: ['==', 'class', 'motorway'],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': autoestradaCor,
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.8, 12, 6, 16, 14],
+        },
+      },
+      {
+        id: 'road-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'transportation_name',
+        minzoom: 12,
+        layout: {
+          'symbol-placement': 'line',
+          'text-font': ['Noto Sans Regular'],
+          'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name'], ['get', 'ref']],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 13],
+        },
+        paint: {
+          'text-color': textoCor,
+          'text-halo-color': textoHalo,
+          'text-halo-width': 1.5,
+        },
+      },
+      {
+        id: 'place-labels',
+        type: 'symbol',
+        source: 'openmaptiles',
+        'source-layer': 'place',
+        minzoom: 7,
+        layout: {
+          'text-font': ['Noto Sans Bold'],
+          'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
+          'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 16],
+        },
+        paint: {
+          'text-color': textoCor,
+          'text-halo-color': textoHalo,
+          'text-halo-width': 1.8,
+        },
+      },
+    ],
+  };
+}
