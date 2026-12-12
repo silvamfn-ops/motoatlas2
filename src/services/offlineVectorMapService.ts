@@ -460,6 +460,7 @@ export function construirEstiloVetorialMapLibre(
     return {
       version: 8,
       name: dark ? 'MotoAtlas Regional Offline Dark' : 'MotoAtlas Regional Offline Day',
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         protomaps: {
           type: 'vector',
@@ -548,6 +549,7 @@ export function construirEstiloVetorialMapLibre(
           minzoom: 12,
           layout: {
             'symbol-placement': 'line',
+            'text-font': ['Noto Sans Regular'],
             'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name'], ['get', 'ref']],
             'text-size': ['interpolate', ['linear'], ['zoom'], 12, 10, 16, 13],
             'text-max-angle': 30,
@@ -565,6 +567,7 @@ export function construirEstiloVetorialMapLibre(
           'source-layer': 'places',
           minzoom: 7,
           layout: {
+            'text-font': ['Noto Sans Bold'],
             'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
             'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11, 13, 16],
           },
