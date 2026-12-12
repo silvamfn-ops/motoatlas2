@@ -198,6 +198,7 @@ export default function App() {
   const [modoHeadingUp, setModoHeadingUp] = useState<boolean>(true);
   const [ecraInteiro, setEcraInteiro] = useState<boolean>(false);
   const [mapaClaro, setMapaClaro] = useState<boolean>(false);
+  const [mapaModo3D, setMapaModo3D] = useState<boolean>(() => localStorage.getItem('motoatlas_mapa_3d') !== 'false');
   const [regioesOffline, setRegioesOffline] = useState<RegiaoOfflinePMTiles[]>(() =>
     obterRegioesOfflineGuardadas()
   );
@@ -1297,7 +1298,8 @@ export default function App() {
     setIndicePassoAtivo(0);
     setDistanciaAteManobraMetros(null);
     setModoMinimalistaPreto(false);
-    setSeguirMotoNoMapa(true);
+    setEmNavegacao(false);
+    setSeguirMotoNoMapa(false);
     setDestino(dest);
     setMarcarNoMapaAtivo(false);
     setSoMapaExpandido(false);
@@ -2191,6 +2193,42 @@ export default function App() {
             </div>
           </div>
 
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <label className="text-xs font-extrabold uppercase text-sky-300 block">
+              Perspetiva do Mapa de Navegação (2D / 3D)
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMapaModo3D(true);
+                  localStorage.setItem('motoatlas_mapa_3d', 'true');
+                }}
+                className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
+                  mapaModo3D
+                    ? 'bg-sky-500/20 border-sky-400 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                Mapa 3D (Inclinação + Edifícios)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMapaModo3D(false);
+                  localStorage.setItem('motoatlas_mapa_3d', 'false');
+                }}
+                className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
+                  !mapaModo3D
+                    ? 'bg-amber-500/20 border-amber-400 text-white'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                Mapa 2D (Vista Plana Clássica)
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
             <div className="space-y-1">
               <label className="text-xs font-extrabold text-slate-200">
@@ -2571,7 +2609,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.0.6)
+              Guardar (v2.0.7)
             </button>
           </div>
         </form>
@@ -3209,7 +3247,7 @@ export default function App() {
       className="fixed inset-0 w-screen h-screen bg-slate-950 flex flex-col sm:flex-row overflow-hidden select-none"
     >
       {!soMapaExpandido && (
-        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[58vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col justify-between z-20 overflow-hidden">
+        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[54vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col justify-between z-20 overflow-y-auto">
           <div className="p-2 bg-slate-950/95 border-b border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
             <button
               onClick={() => {
@@ -3887,6 +3925,7 @@ export default function App() {
           onUserDragMap={() => setSeguirMotoNoMapa(false)}
           offlineMapVersion={offlineMapVersion}
           soMapaExpandido={soMapaExpandido}
+          modo3D={mapaModo3D}
           onMapClick={(lat, lng) => {
             if (!modoConducaoLivre && (marcarNoMapaAtivo || !destino)) {
               iniciarTrajetoParaDestino({
@@ -3983,13 +4022,13 @@ export default function App() {
             </div>
 
             {/* Barra Inferior Limpa (Tempo, Distância, Chegada, Velocidade + Limite e Ações) */}
-            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-300 dark:border-slate-800 px-4 py-2.5 sm:px-6 sm:py-3 flex items-center justify-between gap-3 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
-              {emNavegacao && rotaSelecionada ? (
-                <div className="min-w-0">
-                  <div className="text-2xl sm:text-3xl font-black text-slate-950 dark:text-white leading-none">
+            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-300 dark:border-slate-800 px-3 py-2 sm:px-5 sm:py-2.5 flex items-center justify-between gap-2 shadow-[0_-8px_24px_rgba(0,0,0,0.35)]">
+              {rotaSelecionada ? (
+                <div className="min-w-0 shrink">
+                  <div className="text-lg sm:text-2xl font-black text-slate-950 dark:text-white leading-none">
                     {rotaSelecionada.tempoEstimadoMin} min
                   </div>
-                  <div className="text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 mt-1 flex items-center gap-2.5">
+                  <div className="text-[11px] sm:text-xs font-bold text-slate-600 dark:text-slate-300 mt-0.5 flex items-center gap-1.5 truncate">
                     <span>{rotaSelecionada.distanciaKm} km</span>
                     <span>•</span>
                     <span className="text-emerald-700 dark:text-emerald-400 font-extrabold">
@@ -3998,106 +4037,110 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold uppercase text-slate-500 dark:text-slate-400">
-                    Condução Livre 3D
+                <div className="min-w-0 shrink">
+                  <div className="text-[10px] font-extrabold uppercase text-slate-500 dark:text-slate-400">
+                    Condução Livre {mapaModo3D ? '3D' : '2D'}
                   </div>
-                  <div className="text-sm font-black text-slate-900 dark:text-white truncate">
+                  <div className="text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
                     {infoViaLivre?.nomeVia || 'A acompanhar via'}
                   </div>
                 </div>
               )}
 
               {/* Velocidade GPS + Sinal de Limite */}
-              <div className="flex items-center gap-2.5 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <div
-                  className={`px-3 py-1 rounded-xl border-2 text-right ${
+                  className={`px-2.5 py-1 rounded-xl border-2 text-right ${
                     emExcesso
                       ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
                       : 'bg-slate-900 border-slate-700 text-white'
                   }`}
                 >
-                  <div className="text-xl sm:text-2xl font-black leading-none">
+                  <div className="text-base sm:text-xl font-black leading-none">
                     {velocidadeAtualKmh}
                   </div>
-                  <div className="text-[9px] font-extrabold uppercase opacity-80">km/h</div>
+                  <div className="text-[8px] font-extrabold uppercase opacity-80">km/h</div>
                 </div>
 
-                <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-white border-[4px] border-rose-600 flex items-center justify-center shadow">
-                  <span className="text-sm sm:text-base font-black text-slate-950 leading-none">
+                <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white border-[3.5px] border-rose-600 flex items-center justify-center shadow">
+                  <span className="text-xs sm:text-sm font-black text-slate-950 leading-none">
                     {limiteVia}
                   </span>
                 </div>
               </div>
 
-              {/* Botões rápidos: Voltar ao Cockpit completo / Terminar */}
-              <div className="flex items-center gap-2 shrink-0">
+              {/* Ação única de encerrar viagem (voltar ao Cockpit já está no topo) */}
+              {(emNavegacao || modoConducaoLivre) && (
                 <button
                   type="button"
-                  onClick={() => setSoMapaExpandido(false)}
-                  title="Voltar à vista Cockpit dividida"
-                  className="h-11 px-3 rounded-xl bg-slate-900 text-white border border-slate-700 font-extrabold text-xs flex items-center gap-1.5 shadow"
+                  onClick={() => {
+                    window.speechSynthesis?.cancel();
+                    finalizarEGuardarTelemetria();
+                    setEmNavegacao(false);
+                    setModoConducaoLivre(false);
+                    setSoMapaExpandido(false);
+                  }}
+                  title="Terminar e Guardar GPX"
+                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-slate-200 hover:bg-rose-600 text-slate-800 hover:text-white font-black flex items-center justify-center shrink-0 transition-colors"
                 >
-                  <Minimize2 className="w-4 h-4 text-amber-400" />
-                  <span className="hidden sm:inline">Cockpit</span>
+                  <X className="w-5 h-5" />
                 </button>
-
-                {(emNavegacao || modoConducaoLivre) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      window.speechSynthesis?.cancel();
-                      finalizarEGuardarTelemetria();
-                      setEmNavegacao(false);
-                      setModoConducaoLivre(false);
-                      setSoMapaExpandido(false);
-                    }}
-                    title="Terminar e Guardar GPX"
-                    className="w-11 h-11 rounded-xl bg-slate-200 hover:bg-rose-600 text-slate-800 hover:text-white font-black flex items-center justify-center transition-colors"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
-                )}
-              </div>
+              )}
             </div>
           </>
         )}
 
-        <div className={`absolute ${soMapaExpandido ? 'top-28 sm:top-32' : 'top-3'} right-3 z-[1000] flex items-center gap-1.5 sm:gap-2`}>
+        <div className={`absolute ${soMapaExpandido ? 'top-24 sm:top-28' : 'top-2'} inset-x-2 z-[1000] flex flex-wrap items-center justify-end gap-1 sm:gap-1.5 pointer-events-none`}>
           <button
             onClick={() => { void ativarBussolaDispositivo(); setModoHeadingUp(!modoHeadingUp); }}
             title={modoHeadingUp ? 'Orientação: Sentido da Marcha (Heading-Up)' : 'Orientação: Norte Fixo'}
-            className={`h-12 w-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center shadow-xl ${
+            className={`pointer-events-auto h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-slate-900/95 border-2 flex items-center justify-center shadow-lg ${
               modoHeadingUp
                 ? 'border-sky-400 text-sky-300'
                 : 'border-slate-600 text-slate-400'
             }`}
           >
-            <Compass className="w-5 h-5" />
+            <Compass className="w-4 h-4 sm:w-5 sm:h-5" />
+          </button>
+
+          <button
+            onClick={() => {
+              const proximo3D = !mapaModo3D;
+              setMapaModo3D(proximo3D);
+              localStorage.setItem('motoatlas_mapa_3d', String(proximo3D));
+            }}
+            title={mapaModo3D ? 'Vista 3D ativa (tocar para mudar para 2D plano)' : 'Vista 2D plana ativa (tocar para mudar para 3D)'}
+            className={`pointer-events-auto h-9 px-2 sm:h-11 sm:px-2.5 rounded-xl bg-slate-900/95 border-2 font-black text-[11px] sm:text-xs flex items-center justify-center shadow-lg ${
+              mapaModo3D
+                ? 'border-sky-400 text-sky-300'
+                : 'border-amber-400 text-amber-300'
+            }`}
+          >
+            {mapaModo3D ? '3D' : '2D'}
           </button>
 
           <button
             onClick={() => setAlertasRadaresAtivos(!alertasRadaresAtivos)}
             title="Mostrar/Ocultar Radares PT/ES"
-            className={`h-12 w-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center shadow-xl ${
+            className={`pointer-events-auto h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-slate-900/95 border-2 flex items-center justify-center shadow-lg ${
               alertasRadaresAtivos
                 ? 'border-amber-500 text-amber-400'
                 : 'border-slate-600 text-slate-400'
             }`}
           >
-            <Camera className="w-5 h-5" />
+            <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
 
           <button
             onClick={() => setAlertasPontosNegrosAtivos(!alertasPontosNegrosAtivos)}
             title="Mostrar/Ocultar Pontos Negros ANSR"
-            className={`h-12 w-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center shadow-xl ${
+            className={`pointer-events-auto h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-slate-900/95 border-2 flex items-center justify-center shadow-lg ${
               alertasPontosNegrosAtivos
                 ? 'border-rose-500 text-rose-400'
                 : 'border-slate-600 text-slate-400'
             }`}
           >
-            <ShieldAlert className="w-5 h-5" />
+            <ShieldAlert className="w-4 h-4 sm:w-5 sm:h-5" />
           </button>
 
           {tomtomKey.trim() && (
@@ -4108,22 +4151,22 @@ export default function App() {
                 localStorage.setItem('motoatlas_transito_ativo', String(novoEstado));
               }}
               title="Mostrar/Ocultar Trânsito, Acidentes e Cortes de Estrada (TomTom Live)"
-              className={`h-12 w-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center shadow-xl ${
+              className={`pointer-events-auto h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-slate-900/95 border-2 flex items-center justify-center shadow-lg ${
                 alertasTransitoAtivos
                   ? 'border-orange-400 text-orange-300'
                   : 'border-slate-600 text-slate-400'
               }`}
             >
-              <AlertOctagon className="w-5 h-5" />
+              <AlertOctagon className="w-4 h-4 sm:w-5 sm:h-5" />
             </button>
           )}
 
           <button
             onClick={() => setMapaClaro(!mapaClaro)}
             title="Alternar Mapa Dia / Noite"
-            className="h-12 w-12 rounded-2xl bg-slate-900/95 border-2 border-slate-600 text-amber-300 flex items-center justify-center shadow-xl"
+            className="pointer-events-auto h-9 w-9 sm:h-11 sm:w-11 rounded-xl bg-slate-900/95 border-2 border-slate-600 text-amber-300 flex items-center justify-center shadow-lg"
           >
-            {mapaClaro ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+            {mapaClaro ? <Moon className="w-4 h-4 sm:w-5 sm:h-5" /> : <Sun className="w-4 h-4 sm:w-5 sm:h-5" />}
           </button>
 
           <button
@@ -4133,14 +4176,14 @@ export default function App() {
               atualizarGPS(true);
             }}
             title="Seguir / Recentrar GPS na Mota"
-            className={`h-12 rounded-2xl bg-slate-900/95 border-2 flex items-center justify-center gap-1.5 shadow-xl ${
+            className={`pointer-events-auto h-9 sm:h-11 rounded-xl bg-slate-900/95 border-2 flex items-center justify-center gap-1 shadow-lg ${
               !seguirMotoNoMapa
-                ? 'px-3.5 border-emerald-400 text-emerald-300 font-extrabold text-xs animate-pulse'
-                : 'w-12 border-emerald-500 text-emerald-400'
+                ? 'px-2.5 border-emerald-400 text-emerald-300 font-extrabold text-[11px] animate-pulse'
+                : 'w-9 sm:w-11 border-emerald-500 text-emerald-400'
             }`}
           >
-            <LocateFixed className="w-5 h-5" />
-            {!seguirMotoNoMapa && <span>Seguir Mota</span>}
+            <LocateFixed className="w-4 h-4 sm:w-5 sm:h-5" />
+            {!seguirMotoNoMapa && <span>Seguir</span>}
           </button>
 
           <button
@@ -4152,16 +4195,16 @@ export default function App() {
                 setRecenterTrigger((c) => c + 1);
               }
             }}
-            className="h-12 px-3.5 sm:px-4 rounded-2xl bg-slate-900/95 border-2 border-amber-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-xl"
+            className="pointer-events-auto h-9 px-2.5 sm:h-11 sm:px-3.5 rounded-xl bg-slate-900/95 border-2 border-amber-500 text-white font-extrabold text-[11px] sm:text-xs flex items-center gap-1.5 shadow-lg"
           >
             {soMapaExpandido ? (
               <>
-                <Minimize2 className="w-4 h-4 text-amber-400" />
+                <Minimize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
                 <span>Cockpit</span>
               </>
             ) : (
               <>
-                <Maximize2 className="w-4 h-4 text-amber-400" />
+                <Maximize2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400" />
                 <span>Só Mapa</span>
               </>
             )}

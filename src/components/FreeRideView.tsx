@@ -34,6 +34,7 @@ interface MapViewProps {
   onUserDragMap?: () => void;
   offlineMapVersion?: number;
   soMapaExpandido?: boolean;
+  modo3D?: boolean;
 }
 
 function deltaAngularCurto(atual: number, alvo: number): number {
@@ -87,6 +88,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   onUserDragMap,
   offlineMapVersion = 0,
   soMapaExpandido = false,
+  modo3D = true,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
@@ -106,6 +108,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   const seguirMotoRef = useRef<boolean>(seguirMoto);
   const modoHeadingUpRef = useRef<boolean>(modoHeadingUp);
   const soMapaExpandidoRef = useRef<boolean>(soMapaExpandido);
+  const modo3DRef = useRef<boolean>(modo3D);
 
   // Refs de dados mais recentes para repor camadas após troca de estilo (Dia/Noite ou PMTiles)
   const latestDataRef = useRef({
@@ -135,18 +138,20 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     const currPos = renderedPosRef.current || targetPosRef.current;
     if (seguirMoto && map && currPos) {
       const isFullMap = soMapaExpandidoRef.current;
+      const is3D = modo3DRef.current;
       const targetZoom = isFullMap ? 17.7 : 17.1;
       const height = map.getContainer().clientHeight || 400;
       const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
+      const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
       map.jumpTo({
         center: [currPos.lng, currPos.lat],
         zoom: targetZoom,
         bearing: modoHeadingUpRef.current ? renderedHeadingRef.current : 0,
-        pitch: modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 0,
+        pitch: targetPitch,
         padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
       });
     }
-  }, [seguirMoto, soMapaExpandido, modoHeadingUp]);
+  }, [seguirMoto, soMapaExpandido, modoHeadingUp, modo3D]);
 
   useEffect(() => {
     modoHeadingUpRef.current = modoHeadingUp;
@@ -155,6 +160,10 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   useEffect(() => {
     soMapaExpandidoRef.current = soMapaExpandido;
   }, [soMapaExpandido]);
+
+  useEffect(() => {
+    modo3DRef.current = modo3D;
+  }, [modo3D]);
 
   const sincronizarCamadasVetoriais = (map: maplibregl.Map) => {
     if (!map.isStyleLoaded()) return;
@@ -374,7 +383,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       const estiloInicial = construirEstiloVetorialMapLibre(
         modoClaro,
         usarOffline,
-        nomeArquivo
+        nomeArquivo,
+        modo3D
       );
 
       const map = new maplibregl.Map({
@@ -446,9 +456,9 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     const usarOffline = isPMTilesOfflineAtivo();
     const nomeArquivo = arquivoRegiaoAtual || getNomeArquivoPMTilesAtivo();
     arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
-    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo);
+    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D);
     map.setStyle(novoEstilo);
-  }, [modoClaro, offlineMapVersion, arquivoRegiaoAtual]);
+  }, [modoClaro, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -549,10 +559,16 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       });
     }
 
-    const routeKey = `${destino?.lat}-${destino?.lng}-${paragemIntermedia?.lat}-${rotaAtivaId}-${rotas.length}`;
-    if (hasPoints && hasFittedBoundsRef.current !== routeKey && !seguirMoto) {
+    const routeKey = `${destino?.lat}-${destino?.lng}-${paragemIntermedia?.lat}-${rotaAtivaId}-${rotas.length}-${seguirMoto}`;
+    if (hasPoints && !seguirMoto && hasFittedBoundsRef.current !== routeKey) {
       hasFittedBoundsRef.current = routeKey;
-      map.fitBounds(bounds, { padding: 50, maxZoom: 15, duration: 500 });
+      map.fitBounds(bounds, {
+        padding: { top: 45, bottom: 45, left: 45, right: 45 },
+        pitch: 0,
+        bearing: 0,
+        maxZoom: 15,
+        duration: 450,
+      });
     }
   }, [origem, paragemIntermedia, destino, rotas, rotaAtivaId, seguirMoto]);
 
@@ -628,6 +644,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
 
         if (seguirMotoRef.current) {
           const isFullMap = soMapaExpandidoRef.current;
+          const is3D = modo3DRef.current;
           const minTargetZoom = isFullMap ? 17.7 : 17.1;
           const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : minTargetZoom;
           const targetZoom = isFullMap
@@ -635,12 +652,13 @@ export const FreeRideView: React.FC<MapViewProps> = ({
             : Math.min(Math.max(currentZoom, 17.1), 17.6);
           const height = map.getContainer().clientHeight || 400;
           const offsetTop = Math.round(height * (isFullMap ? 0.56 : 0.40));
+          const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
 
           map.jumpTo({
             center: [currPos.lng, currPos.lat],
             zoom: targetZoom,
             bearing: modoHeadingUpRef.current ? angAtual : 0,
-            pitch: modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 0,
+            pitch: targetPitch,
             padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
           });
         }
