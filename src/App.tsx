@@ -2609,7 +2609,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.0.7)
+              Guardar (v2.0.8)
             </button>
           </div>
         </form>

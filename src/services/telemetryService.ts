@@ -45,7 +45,7 @@ export function gerarConteudoGPX(viagem: ViagemGravada): string {
     .join('\n');
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="MotoAtlas Solo Premium v2.0.7" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:motoatlas="https://motoatlas.app/xmlschemas/v1">
+<gpx version="1.1" creator="MotoAtlas Solo Premium v2.0.8" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:motoatlas="https://motoatlas.app/xmlschemas/v1">
   <metadata>
     <name>${viagem.nome.replace(/[<>&'"]/g, '')}</name>
     <desc>Distância: ${viagem.distanciaKm} km | Média: ${viagem.velocidadeMediaKmh} km/h | Máx: ${viagem.velocidadeMaxKmh} km/h</desc>

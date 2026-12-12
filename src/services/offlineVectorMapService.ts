@@ -1,5 +1,5 @@
 import { FileSource, PMTiles, Protocol } from 'pmtiles';
-import type { StyleSpecification } from 'maplibre-gl';
+import type { LayerSpecification, StyleSpecification } from 'maplibre-gl';
 
 export interface RegiaoOfflinePMTiles {
   id: string;
@@ -458,18 +458,7 @@ export function construirEstiloVetorialMapLibre(
   const textoHalo = dark ? '#020617' : '#ffffff';
 
   if (usarPMTilesOffline) {
-    return {
-      version: 8,
-      name: dark ? 'MotoAtlas Regional Offline Dark' : 'MotoAtlas Regional Offline Day',
-      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-      sources: {
-        protomaps: {
-          type: 'vector',
-          url: `pmtiles://${nomeArquivoPMTiles}`,
-          attribution: '&copy; OpenStreetMap • PMTiles Offline',
-        },
-      },
-      layers: [
+    const offlineLayers: LayerSpecification[] = [
         {
           id: 'background',
           type: 'background',
@@ -497,7 +486,7 @@ export function construirEstiloVetorialMapLibre(
           ? [
               {
                 id: 'buildings-3d',
-                type: 'fill-extrusion' as const,
+                type: 'fill-extrusion',
                 source: 'protomaps',
                 'source-layer': 'buildings',
                 minzoom: 13.5,
@@ -520,7 +509,7 @@ export function construirEstiloVetorialMapLibre(
           : [
               {
                 id: 'buildings-2d',
-                type: 'fill' as const,
+                type: 'fill',
                 source: 'protomaps',
                 'source-layer': 'buildings',
                 minzoom: 13.5,
@@ -644,22 +633,24 @@ export function construirEstiloVetorialMapLibre(
             'text-halo-width': 2.2,
           },
         },
-      ],
+      ];
+
+    return {
+      version: 8,
+      name: dark ? 'MotoAtlas Regional Offline Dark' : 'MotoAtlas Regional Offline Day',
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+      sources: {
+        protomaps: {
+          type: 'vector',
+          url: `pmtiles://${nomeArquivoPMTiles}`,
+          attribution: '&copy; OpenStreetMap • PMTiles Offline',
+        },
+      },
+      layers: offlineLayers,
     };
   }
 
-  return {
-    version: 8,
-    name: dark ? 'MotoAtlas Vector Dark' : 'MotoAtlas Vector Day',
-    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
-    sources: {
-      openmaptiles: {
-        type: 'vector',
-        url: 'https://tiles.openfreemap.org/planet',
-        attribution: '&copy; OpenStreetMap • OpenFreeMap Vector',
-      },
-    },
-    layers: [
+  const onlineLayers: LayerSpecification[] = [
       {
         id: 'background',
         type: 'background',
@@ -684,7 +675,7 @@ export function construirEstiloVetorialMapLibre(
         ? [
             {
               id: 'buildings-3d',
-              type: 'fill-extrusion' as const,
+              type: 'fill-extrusion',
               source: 'openmaptiles',
               'source-layer': 'building',
               minzoom: 13.5,
@@ -707,7 +698,7 @@ export function construirEstiloVetorialMapLibre(
         : [
             {
               id: 'buildings-2d',
-              type: 'fill' as const,
+              type: 'fill',
               source: 'openmaptiles',
               'source-layer': 'building',
               minzoom: 13.5,
@@ -801,6 +792,19 @@ export function construirEstiloVetorialMapLibre(
           'text-halo-width': 1.8,
         },
       },
-    ],
+    ];
+
+  return {
+    version: 8,
+    name: dark ? 'MotoAtlas Vector Dark' : 'MotoAtlas Vector Day',
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: {
+      openmaptiles: {
+        type: 'vector',
+        url: 'https://tiles.openfreemap.org/planet',
+        attribution: '&copy; OpenStreetMap • OpenFreeMap Vector',
+      },
+    },
+    layers: onlineLayers,
   };
 }
