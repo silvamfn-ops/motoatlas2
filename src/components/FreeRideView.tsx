@@ -362,7 +362,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         zoom: 12,
         pitch: 0,
         bearing: 0,
-        attributionControl: true,
+        attributionControl: { compact: true },
         dragRotate: true,
         touchZoomRotate: true,
       });
