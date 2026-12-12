@@ -482,44 +482,40 @@ export function construirEstiloVetorialMapLibre(
             'fill-outline-color': dark ? '#38bdf8' : '#0284c7',
           },
         },
-        ...(modo3D
-          ? [
-              {
-                id: 'buildings-3d',
-                type: 'fill-extrusion',
-                source: 'protomaps',
-                'source-layer': 'buildings',
-                minzoom: 13.5,
-                paint: {
-                  'fill-extrusion-color': dark ? '#263449' : '#cbd5e1',
-                  'fill-extrusion-height': [
-                    'interpolate',
-                    ['linear'],
-                    ['zoom'],
-                    13.5,
-                    0,
-                    15.0,
-                    ['coalesce', ['get', 'height'], ['get', 'render_height'], 11],
-                  ],
-                  'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0],
-                  'fill-extrusion-opacity': 0.78,
-                },
+        modo3D
+          ? ({
+              id: 'buildings-3d',
+              type: 'fill-extrusion',
+              source: 'protomaps',
+              'source-layer': 'buildings',
+              minzoom: 13.5,
+              paint: {
+                'fill-extrusion-color': dark ? '#263449' : '#cbd5e1',
+                'fill-extrusion-height': [
+                  'interpolate',
+                  ['linear'],
+                  ['zoom'],
+                  13.5,
+                  0,
+                  15.0,
+                  ['coalesce', ['get', 'height'], ['get', 'render_height'], 11],
+                ],
+                'fill-extrusion-base': ['coalesce', ['get', 'min_height'], 0],
+                'fill-extrusion-opacity': 0.78,
               },
-            ]
-          : [
-              {
-                id: 'buildings-2d',
-                type: 'fill',
-                source: 'protomaps',
-                'source-layer': 'buildings',
-                minzoom: 13.5,
-                paint: {
-                  'fill-color': edificioCor,
-                  'fill-outline-color': dark ? '#334155' : '#94a3b8',
-                  'fill-opacity': 0.65,
-                },
+            } as LayerSpecification)
+          : ({
+              id: 'buildings-2d',
+              type: 'fill',
+              source: 'protomaps',
+              'source-layer': 'buildings',
+              minzoom: 13.5,
+              paint: {
+                'fill-color': edificioCor,
+                'fill-outline-color': dark ? '#334155' : '#94a3b8',
+                'fill-opacity': 0.65,
               },
-            ]),
+            } as LayerSpecification),
         {
           id: 'roads-minor-casing',
           type: 'line',
@@ -671,44 +667,40 @@ export function construirEstiloVetorialMapLibre(
         'source-layer': 'water',
         paint: { 'fill-color': aguaCor },
       },
-      ...(modo3D
-        ? [
-            {
-              id: 'buildings-3d',
-              type: 'fill-extrusion',
-              source: 'openmaptiles',
-              'source-layer': 'building',
-              minzoom: 13.5,
-              paint: {
-                'fill-extrusion-color': dark ? '#1e293b' : '#cbd5e1',
-                'fill-extrusion-height': [
-                  'interpolate',
-                  ['linear'],
-                  ['zoom'],
-                  13.5,
-                  0,
-                  15.5,
-                  ['coalesce', ['get', 'render_height'], 12],
-                ],
-                'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-                'fill-extrusion-opacity': 0.72,
-              },
+      modo3D
+        ? ({
+            id: 'buildings-3d',
+            type: 'fill-extrusion',
+            source: 'openmaptiles',
+            'source-layer': 'building',
+            minzoom: 13.5,
+            paint: {
+              'fill-extrusion-color': dark ? '#1e293b' : '#cbd5e1',
+              'fill-extrusion-height': [
+                'interpolate',
+                ['linear'],
+                ['zoom'],
+                13.5,
+                0,
+                15.5,
+                ['coalesce', ['get', 'render_height'], 12],
+              ],
+              'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
+              'fill-extrusion-opacity': 0.72,
             },
-          ]
-        : [
-            {
-              id: 'buildings-2d',
-              type: 'fill',
-              source: 'openmaptiles',
-              'source-layer': 'building',
-              minzoom: 13.5,
-              paint: {
-                'fill-color': edificioCor,
-                'fill-outline-color': dark ? '#334155' : '#94a3b8',
-                'fill-opacity': 0.65,
-              },
+          } as LayerSpecification)
+        : ({
+            id: 'buildings-2d',
+            type: 'fill',
+            source: 'openmaptiles',
+            'source-layer': 'building',
+            minzoom: 13.5,
+            paint: {
+              'fill-color': edificioCor,
+              'fill-outline-color': dark ? '#334155' : '#94a3b8',
+              'fill-opacity': 0.65,
             },
-          ]),
+          } as LayerSpecification),
       {
         id: 'roads-minor',
         type: 'line',
