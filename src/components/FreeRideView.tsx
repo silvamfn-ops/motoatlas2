@@ -42,6 +42,7 @@ interface MapViewProps {
   offlineMapVersion?: number;
   soMapaExpandido?: boolean;
   modo3D?: boolean;
+  corRotaFluorescente?: string;
 }
 
 function deltaAngularCurto(atual: number, alvo: number): number {
@@ -101,6 +102,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   offlineMapVersion = 0,
   soMapaExpandido = false,
   modo3D = true,
+  corRotaFluorescente = 'auto',
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
@@ -137,6 +139,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     mostrarTransito,
     tomtomApiKey,
     onSelectRota,
+    corRotaFluorescente,
   });
   latestDataRef.current = {
     rotas,
@@ -147,6 +150,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     mostrarTransito,
     tomtomApiKey,
     onSelectRota,
+    corRotaFluorescente,
   };
 
   useEffect(() => {
@@ -220,6 +224,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       mostrarPontosNegros: showPn,
       mostrarTransito: showTraffic,
       tomtomApiKey: ttKey,
+      corRotaFluorescente: corFluoPref,
     } = latestDataRef.current;
 
     // 0. Camada de Trânsito nas Vias com Cores (Verde/Amarelo/Vermelho estilo Google Maps via TomTom Flow Tiles)
@@ -340,9 +345,11 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       type: 'FeatureCollection',
       features: rotasOrdenadas.map((r) => {
         const isAtiva = r.id === rAtiva;
-        // Magenta vibrante (#ff2e93) para Curvas e Ciano elétrico (#00f0ff) para Rápida/S.Portagens
+        // Cor fluorescente escolhida pelo utilizador (ou Automático: Magenta #ff2e93 / Ciano #00f0ff)
         const cor = isAtiva
-          ? r.tipoVia === 'sinuosa'
+          ? corFluoPref && corFluoPref !== 'auto'
+            ? corFluoPref
+            : r.tipoVia === 'sinuosa'
             ? '#ff2e93'
             : '#00f0ff'
           : '#94a3b8';
@@ -766,7 +773,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     const map = mapInstanceRef.current;
     if (!map || !mapReadyRef.current) return;
     sincronizarCamadasVetoriais(map);
-  }, [rotas, rotaAtivaId, listaRadares, mostrarRadares, mostrarPontosNegros, mostrarTransito, tomtomApiKey]);
+  }, [rotas, rotaAtivaId, listaRadares, mostrarRadares, mostrarPontosNegros, mostrarTransito, tomtomApiKey, corRotaFluorescente]);
 
   // Marcadores de Incidentes de Trânsito (TomTom)
   useEffect(() => {

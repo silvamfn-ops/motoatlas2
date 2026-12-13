@@ -226,6 +226,9 @@ export default function App() {
     () =>
       (localStorage.getItem('motoatlas_cor_ecra_preto') as any) || 'amarelo_neon'
   );
+  const [corRotaFluorescente, setCorRotaFluorescente] = useState<string>(
+    () => localStorage.getItem('motoatlas_cor_rota_fluorescente') || 'auto'
+  );
   const [alertasPontosNegrosAtivos, setAlertasPontosNegrosAtivos] = useState<boolean>(true);
   const [alertasTransitoAtivos, setAlertasTransitoAtivos] = useState<boolean>(
     () => localStorage.getItem('motoatlas_transito_ativo') !== 'false'
@@ -374,6 +377,8 @@ export default function App() {
   const inicioGravacaoTsRef = useRef<number>(Date.now());
   const ultimaPosicaoRef = useRef<{ lat: number; lng: number } | null>(null);
   const touchStartXRef = useRef<number | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchMultiFingerRef = useRef<boolean>(false);
 
   const watchIdRef = useRef<number | null>(null);
   const wakeLockRef = useRef<any>(null);
@@ -1586,26 +1591,62 @@ export default function App() {
     };
   }, [origemRota, destino, paragemIntermedia, geminiKey, tomtomKey, toleranciaDesvioMin, iaAtiva, modoTrilhoGpxAtivo]);
 
-  // Gestos de deslize horizontal (Swipe para luvas entre Cockpit, Só Mapa e Ecrã Preto)
-  // Ignora toques com 2+ dedos para nunca interferir com o pinch-zoom no mapa
+  // Gestos de deslize horizontal (Swipe para luvas entre Cockpit e Ecrã Preto)
+  // Ignora totalmente qualquer toque iniciado no mapa (1 ou 2 dedos) para nunca interferir
+  // com o movimento panorâmico ou pinch-zoom do mapa!
   const handleTouchStart = (e: React.TouchEvent) => {
-    if (e.touches.length !== 1) {
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest?.('.maplibregl-map, main')) {
       touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      touchMultiFingerRef.current = true;
       return;
     }
+    if (e.touches.length !== 1) {
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+      touchMultiFingerRef.current = true;
+      return;
+    }
+    touchMultiFingerRef.current = false;
     touchStartXRef.current = e.touches[0].clientX;
+    touchStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length > 1) {
+      touchMultiFingerRef.current = true;
+      touchStartXRef.current = null;
+      touchStartYRef.current = null;
+    }
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartXRef.current === null || (!emNavegacao && !modoConducaoLivre)) return;
-    const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
-    touchStartXRef.current = null;
+    if (
+      touchMultiFingerRef.current ||
+      touchStartXRef.current === null ||
+      touchStartYRef.current === null ||
+      (!emNavegacao && !modoConducaoLivre)
+    ) {
+      if (e.touches.length === 0) {
+        touchMultiFingerRef.current = false;
+        touchStartXRef.current = null;
+        touchStartYRef.current = null;
+      }
+      return;
+    }
 
-    if (Math.abs(diffX) < 110) return;
-    if (diffX < -110) {
-      // Deslizar para a esquerda -> Modo Minimalista Preto OLED
+    const diffX = e.changedTouches[0].clientX - touchStartXRef.current;
+    const diffY = e.changedTouches[0].clientY - touchStartYRef.current;
+    touchStartXRef.current = null;
+    touchStartYRef.current = null;
+
+    // Exige deslize claramente horizontal (>130px e quase 2x maior que o movimento vertical)
+    if (Math.abs(diffX) < 130 || Math.abs(diffX) < Math.abs(diffY) * 1.8) return;
+    if (diffX < -130) {
+      // Deslizar para a esquerda no painel Cockpit -> Modo Minimalista Preto OLED
       setModoMinimalistaPreto(true);
-    } else if (diffX > 110) {
+    } else if (diffX > 130) {
       // Deslizar para a direita -> Volta ao Cockpit + Mapa
       setModoMinimalistaPreto(false);
       setSoMapaExpandido(false);
@@ -2842,6 +2883,59 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Cor Fluorescente da Rota no Mapa */}
+                <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-extrabold text-slate-200 block">
+                      Cor Fluorescente da Rota no Mapa
+                    </label>
+                    <span className="text-[10px] font-bold text-slate-400">
+                      Alto contraste dia/noite
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
+                    {[
+                      { id: 'auto', nome: 'Atual (Auto)', hex: '#00f0ff', hex2: '#ff2e93' },
+                      { id: '#00f0ff', nome: 'Ciano Flúor', hex: '#00f0ff' },
+                      { id: '#ff2e93', nome: 'Magenta', hex: '#ff2e93' },
+                      { id: '#39ff14', nome: 'Verde Lima', hex: '#39ff14' },
+                      { id: '#fefe22', nome: 'Amarelo Flúor', hex: '#fefe22' },
+                      { id: '#ff5f1f', nome: 'Laranja Flúor', hex: '#ff5f1f' },
+                      { id: '#bf00ff', nome: 'Violeta Néon', hex: '#bf00ff' },
+                    ].map((opt) => {
+                      const selecionado = corRotaFluorescente === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setCorRotaFluorescente(opt.id);
+                            localStorage.setItem('motoatlas_cor_rota_fluorescente', opt.id);
+                          }}
+                          className={`py-2 px-1 rounded-xl border-2 flex flex-col items-center justify-center gap-1.5 min-w-0 transition-all ${
+                            selecionado
+                              ? 'border-white bg-slate-800 shadow-md'
+                              : 'border-slate-700/90 bg-slate-950 hover:border-slate-500 opacity-85'
+                          }`}
+                        >
+                          <span
+                            className="w-5 h-5 rounded-full border-2 border-slate-950 shadow shrink-0"
+                            style={{
+                              background: opt.hex2
+                                ? `linear-gradient(135deg, ${opt.hex} 50%, ${opt.hex2} 50%)`
+                                : opt.hex,
+                              boxShadow: `0 0 8px ${opt.hex}88`,
+                            }}
+                          />
+                          <span className="text-[9px] font-extrabold text-slate-100 truncate max-w-full leading-tight">
+                            {opt.nome}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* Chaves API (Gemini IA & TomTom Traffic) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
                   <div className="space-y-1">
@@ -3161,6 +3255,7 @@ export default function App() {
             localStorage.setItem('ia_tolerancia_min', String(toleranciaDesvioMin));
             localStorage.setItem('motoatlas_voz_pt_uri', vozPtUri);
             localStorage.setItem('motoatlas_cor_ecra_preto', corEcraPreto);
+            localStorage.setItem('motoatlas_cor_rota_fluorescente', corRotaFluorescente);
             setConfirmarResetTotal(false);
             setEcraAtivo('home');
           }}
@@ -3347,7 +3442,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.6)
+                Guardar (v2.5.7)
               </button>
             </div>
           </div>
@@ -3471,7 +3566,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.6)
+                  Guardar (v2.5.7)
                 </button>
               </div>
             </div>
@@ -4133,6 +4228,7 @@ export default function App() {
   return (
     <div
       onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
       className="fixed inset-0 w-screen h-screen bg-slate-950 flex flex-col sm:flex-row overflow-hidden select-none"
     >
@@ -4901,6 +4997,7 @@ export default function App() {
           offlineMapVersion={offlineMapVersion}
           soMapaExpandido={soMapaExpandido}
           modo3D={mapaModo3D}
+          corRotaFluorescente={corRotaFluorescente}
           pontoLongPressPendente={pontoLongPress}
           onMapClick={(lat, lng) => {
             if (!modoConducaoLivre && !destino) {
