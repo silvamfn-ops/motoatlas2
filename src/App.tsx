@@ -1583,7 +1583,12 @@ export default function App() {
   }, [origemRota, destino, paragemIntermedia, geminiKey, tomtomKey, toleranciaDesvioMin, iaAtiva, modoTrilhoGpxAtivo]);
 
   // Gestos de deslize horizontal (Swipe para luvas entre Cockpit, Só Mapa e Ecrã Preto)
+  // Ignora toques com 2+ dedos para nunca interferir com o pinch-zoom no mapa
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1) {
+      touchStartXRef.current = null;
+      return;
+    }
     touchStartXRef.current = e.touches[0].clientX;
   };
 
@@ -3366,7 +3371,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.3)
+                Guardar (v2.5.4)
               </button>
             </div>
           </div>
@@ -3490,7 +3495,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.3)
+                  Guardar (v2.5.4)
                 </button>
               </div>
             </div>
@@ -3808,9 +3813,9 @@ export default function App() {
         {renderPainelAlertasExpandido()}
 
         {/* ================================================================= */}
-        {/* 2A. MODO VERTICAL (PORTRAIT)                                      */}
+        {/* 2A. MODO VERTICAL (PORTRAIT) — ZERO DISTRAÇÕES                    */}
         {/* ================================================================= */}
-        <div className="landscape:hidden flex-1 min-h-0 flex flex-col justify-between py-2">
+        <div className="landscape:hidden flex-1 min-h-0 flex flex-col justify-between py-1.5">
           {/* Velocímetro Gigante + Triângulo Amarelo + Limite */}
           <div className="flex items-center justify-between gap-2.5 shrink-0">
             <div
@@ -3874,8 +3879,37 @@ export default function App() {
             </div>
           </div>
 
-          {/* Bloco Central de Manobra (Seta + Metros + Instrução + Rua + Faixas) */}
-          <div className="flex flex-col items-center justify-center gap-3 my-auto">
+          {/* Bloco Central: [Mini Próxima Curva por cima] + [Símbolo Principal] + [Distância] + [Via a seguir por baixo] */}
+          <div className="flex flex-col items-center justify-center gap-2.5 my-auto">
+            {/* Mini-cartão superior: próxima curva logo após a manobra atual (ex.: saída da rotunda) */}
+            {!modoConducaoLivre && proximoPasso && (
+              <div
+                className={`inline-flex items-center gap-2 px-3 py-1 rounded-2xl border-2 ${
+                  inv
+                    ? 'bg-[#dfe4db] border-zinc-800 text-zinc-950'
+                    : 'bg-zinc-950 border-zinc-700 text-zinc-200'
+                }`}
+              >
+                <div className="w-7 h-7 flex items-center justify-center shrink-0">
+                  <ManeuverArrow
+                    tipoManobra={proximoPasso.tipoManobra}
+                    modificador={proximoPasso.modificador}
+                    saidaRotunda={proximoPasso.saidaRotunda}
+                        anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
+                    anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
+                    strokeWidth={3.2}
+                    corDestaqueRotunda={corDestaqueHex}
+                    invertido={inv}
+                    className={`w-6 h-6 ${corDestaqueTextCls}`}
+                  />
+                </div>
+                <span className="text-xs font-black tracking-tight opacity-85">
+                  +{formatarDistanciaNatural(proximoPasso.distanciaMetros)}
+                </span>
+              </div>
+            )}
+
+            {/* Símbolo Principal da Manobra / Rotunda */}
             <div
               className={`w-44 h-44 rounded-3xl border-[3px] ${corDestaqueBorderCls} flex items-center justify-center shrink-0 p-3 ${
                 inv
@@ -3887,6 +3921,8 @@ export default function App() {
                 tipoManobra={passoAtual?.tipoManobra}
                 modificador={passoAtual?.modificador}
                 saidaRotunda={passoAtual?.saidaRotunda}
+                        anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
+                anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
                 strokeWidth={4.2}
                 corDestaqueRotunda={corDestaqueHex}
                 invertido={inv}
@@ -3894,7 +3930,8 @@ export default function App() {
               />
             </div>
 
-            <div className="text-center space-y-1.5 max-w-xl">
+            {/* Distância & Instrução Direta */}
+            <div className="text-center space-y-1 max-w-xl">
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <span
                   className={`text-6xl font-black tracking-tight ${corDestaqueTextCls} leading-none`}
@@ -3926,30 +3963,64 @@ export default function App() {
                   ? `Rumo ${grausParaPontoCardeal(headingGpsGraus)} (${headingGpsGraus}°) • ${kmSessaoLivre.toFixed(1)} km`
                   : passoAtual?.rua || rotaSelecionada?.resumo}
               </div>
-              <div className="pt-1">
-                <LaneGuidanceBar faixas={passoAtual?.faixas} grande corAtivaHex={corDestaqueHex} invertido={inv} />
-              </div>
             </div>
+
+            {/* Via / Faixa a seguir por baixo do símbolo */}
+            {!modoConducaoLivre && passoAtual?.faixas && passoAtual.faixas.length > 1 && (
+              <div className="pt-1">
+                <LaneGuidanceBar faixas={passoAtual.faixas} grande corAtivaHex={corDestaqueHex} invertido={inv} />
+              </div>
+            )}
           </div>
+
+          <div className="h-1 shrink-0" />
         </div>
 
         {/* ================================================================= */}
         {/* 2B. MODO HORIZONTAL (LANDSCAPE) DIVIDIDO EM 2 METADES:            */}
-        {/*     - ESQUERDA: Indicações (mesmo layout centrado da vertical)    */}
+        {/*     - ESQUERDA: [Mini Próxima Curva] + [Rotunda/Seta] + [Via]     */}
         {/*     - DIREITA: Velocímetro Gigante em cima + Limite & Avisos baixo*/}
         {/* ================================================================= */}
-        <div className="hidden landscape:grid landscape:grid-cols-2 landscape:gap-4 flex-1 min-h-0 py-1.5">
-          {/* METADE ESQUERDA: INDICAÇÕES DE MANOBRA (MESMA HIERARQUIA DA VERTICAL) */}
+        <div className="hidden landscape:grid landscape:grid-cols-2 landscape:gap-4 flex-1 min-h-0 py-1">
+          {/* METADE ESQUERDA: INDICAÇÕES DE MANOBRA LIMPA E SEM RODAPÉ */}
           <div
-            className={`flex flex-col items-center justify-center text-center border-2 rounded-3xl px-3 py-2 min-h-0 gap-1.5 ${
+            className={`flex flex-col items-center justify-center text-center border-2 rounded-3xl px-3 py-1.5 min-h-0 gap-1.5 ${
               inv
                 ? 'bg-[#dfe4db] border-zinc-400'
                 : 'bg-zinc-950/65 border-zinc-900'
             }`}
           >
+            {/* Mini-indicador superior da curva seguinte (ex.: logo após sair da rotunda) */}
+            {!modoConducaoLivre && proximoPasso && (
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl border ${
+                  inv
+                    ? 'bg-[#e7ebe4] border-zinc-800 text-zinc-950'
+                    : 'bg-black border-zinc-700 text-zinc-200'
+                }`}
+              >
+                <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                  <ManeuverArrow
+                    tipoManobra={proximoPasso.tipoManobra}
+                    modificador={proximoPasso.modificador}
+                    saidaRotunda={proximoPasso.saidaRotunda}
+                        anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
+                    anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
+                    strokeWidth={3.2}
+                    corDestaqueRotunda={corDestaqueHex}
+                    invertido={inv}
+                    className={`w-4 h-4 ${corDestaqueTextCls}`}
+                  />
+                </div>
+                <span className="text-[11px] font-black tracking-tight opacity-85">
+                  +{formatarDistanciaNatural(proximoPasso.distanciaMetros)}
+                </span>
+              </div>
+            )}
+
             <div className="flex items-center justify-center gap-3.5">
               <div
-                className={`w-32 h-32 rounded-3xl border-[3px] ${corDestaqueBorderCls} flex items-center justify-center shrink-0 p-2.5 ${
+                className={`w-28 h-28 rounded-3xl border-[3px] ${corDestaqueBorderCls} flex items-center justify-center shrink-0 p-2 ${
                   inv ? 'bg-[#e7ebe4]' : 'bg-black'
                 }`}
               >
@@ -3957,10 +4028,12 @@ export default function App() {
                   tipoManobra={passoAtual?.tipoManobra}
                   modificador={passoAtual?.modificador}
                   saidaRotunda={passoAtual?.saidaRotunda}
+                        anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
+                  anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
                   strokeWidth={4.2}
                   corDestaqueRotunda={corDestaqueHex}
                   invertido={inv}
-                  className={`w-28 h-28 ${corDestaqueTextCls}`}
+                  className={`w-24 h-24 ${corDestaqueTextCls}`}
                 />
               </div>
 
@@ -3973,7 +4046,7 @@ export default function App() {
                 {etiquetaSaidaRotunda && (
                   <span
                     style={{ backgroundColor: corDestaqueHex }}
-                    className={`mt-1.5 text-sm font-black px-2.5 py-0.5 rounded-xl ${
+                    className={`mt-1 text-sm font-black px-2.5 py-0.5 rounded-xl ${
                       inv ? 'text-white' : 'text-black'
                     }`}
                   >
@@ -3984,7 +4057,7 @@ export default function App() {
             </div>
 
             <div
-              className={`text-lg font-black leading-tight line-clamp-1 max-w-full ${
+              className={`text-base font-black leading-tight line-clamp-1 max-w-full ${
                 inv ? 'text-zinc-950' : 'text-white'
               }`}
             >
@@ -3993,19 +4066,18 @@ export default function App() {
                 : passoAtual?.instrucao || 'Seguir o trajeto'}
             </div>
 
-            <div
-              className={`text-xs font-extrabold truncate max-w-full ${
-                inv ? 'text-zinc-700' : 'text-zinc-300'
-              }`}
-            >
-              {modoConducaoLivre
-                ? `Rumo ${grausParaPontoCardeal(headingGpsGraus)} (${headingGpsGraus}°) • ${kmSessaoLivre.toFixed(1)} km`
-                : passoAtual?.rua || rotaSelecionada?.resumo}
-            </div>
-
-            {passoAtual?.faixas && passoAtual.faixas.length > 1 && (
-              <div className="pt-0.5">
-                <LaneGuidanceBar faixas={passoAtual.faixas} corAtivaHex={corDestaqueHex} invertido={inv} />
+            {/* Via / Faixa recomendada bem visível por baixo */}
+            {!modoConducaoLivre && passoAtual?.faixas && passoAtual.faixas.length > 1 ? (
+              <LaneGuidanceBar faixas={passoAtual.faixas} corAtivaHex={corDestaqueHex} invertido={inv} />
+            ) : (
+              <div
+                className={`text-xs font-extrabold truncate max-w-full ${
+                  inv ? 'text-zinc-700' : 'text-zinc-300'
+                }`}
+              >
+                {modoConducaoLivre
+                  ? `Rumo ${grausParaPontoCardeal(headingGpsGraus)} (${headingGpsGraus}°) • ${kmSessaoLivre.toFixed(1)} km`
+                  : passoAtual?.rua || rotaSelecionada?.resumo}
               </div>
             )}
           </div>
@@ -4077,51 +4149,6 @@ export default function App() {
                 </button>
               )}
             </div>
-          </div>
-        </div>
-
-        {/* ================================================================= */}
-        {/* 3. RODAPÉ COMPACTO: A SEGUIR + DISTÂNCIA / CHEGADA                */}
-        {/* ================================================================= */}
-        <div
-          className={`border-t pt-1.5 flex items-center justify-between gap-2 text-xs shrink-0 ${
-            inv ? 'border-zinc-400' : 'border-zinc-900'
-          }`}
-        >
-          <div
-            className={`flex items-center gap-1.5 min-w-0 ${
-              inv ? 'text-zinc-900' : 'text-zinc-300'
-            }`}
-          >
-            <div className="w-4 h-4 shrink-0">
-              <ManeuverArrow
-                tipoManobra={proximoPasso?.tipoManobra}
-                modificador={proximoPasso?.modificador}
-                saidaRotunda={proximoPasso?.saidaRotunda}
-                strokeWidth={inv ? 3.2 : 2.5}
-                corDestaqueRotunda={inv ? '#09090b' : '#fbbf24'}
-                invertido={inv}
-                className={`w-4 h-4 ${inv ? 'text-zinc-950' : 'text-amber-400'}`}
-              />
-            </div>
-            <span className={`font-black shrink-0 ${inv ? 'text-zinc-950' : 'text-amber-400'}`}>
-              A SEGUIR:
-            </span>
-            <span className="truncate font-bold">
-              {proximoPasso
-                ? `${proximoPasso.instrucao} (${proximoPasso.rua}) +${formatarDistanciaNatural(proximoPasso.distanciaMetros)}`
-                : 'Destino final'}
-            </span>
-          </div>
-
-          <div
-            className={`font-black shrink-0 ${
-              inv ? 'text-emerald-900' : 'text-emerald-400'
-            }`}
-          >
-            {rotaSelecionada
-              ? `${rotaSelecionada.distanciaKm} km • ${horaChegadaPrevista}`
-              : 'Condução Livre'}
           </div>
         </div>
       </div>
@@ -4473,6 +4500,7 @@ export default function App() {
                       tipoManobra={passoAtual?.tipoManobra}
                       modificador={passoAtual?.modificador}
                       saidaRotunda={passoAtual?.saidaRotunda}
+                        anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
                       className="w-10 h-10 text-sky-300"
                     />
                   </div>
@@ -4525,6 +4553,7 @@ export default function App() {
                           tipoManobra={proximoPasso.tipoManobra}
                           modificador={proximoPasso.modificador}
                           saidaRotunda={proximoPasso.saidaRotunda}
+                        anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
                           className="w-4 h-4 text-amber-400"
                         />
                       </div>
@@ -4847,6 +4876,7 @@ export default function App() {
                         tipoManobra={passoAtual?.tipoManobra}
                         modificador={passoAtual?.modificador}
                         saidaRotunda={passoAtual?.saidaRotunda}
+                        anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
                         className="w-8 h-8 text-white"
                       />
                       <span className="text-sm font-black tracking-tight text-sky-300 leading-none mt-0.5">
@@ -4887,6 +4917,7 @@ export default function App() {
                         tipoManobra={proximoPasso.tipoManobra}
                         modificador={proximoPasso.modificador}
                         saidaRotunda={proximoPasso.saidaRotunda}
+                        anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
                         className="w-3.5 h-3.5 text-sky-300 shrink-0"
                       />
                       <span className="truncate text-white">

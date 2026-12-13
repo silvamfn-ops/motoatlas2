@@ -39,6 +39,7 @@ export interface PassoNavegacao {
   tipoManobra: string;
   modificador?: string;
   saidaRotunda?: number;
+  anguloSaidaRotunda?: number;
   coordenada: [number, number];
   limiteViaKmh: number;
   faixas: FaixaVia[];
@@ -273,6 +274,28 @@ function extrairFaixasPasso(step: any): FaixaVia[] {
     ];
   }
 
+  // Fallback inteligente para rotundas de 2 faixas quando o OSRM não devolve dados explícitos de faixas:
+  // 1.ª saída -> via da direita; 2.ª saída -> ambas; 3.ª+ saída -> via da esquerda/interior.
+  if (isManobraRotunda(type, mod)) {
+    const exitN = Number(step.maneuver?.exit ?? step.exit ?? 0);
+    if (exitN === 1) {
+      return [
+        { direcao: 'straight', ativa: false },
+        { direcao: 'slight right', ativa: true },
+      ];
+    }
+    if (exitN >= 3) {
+      return [
+        { direcao: 'slight left', ativa: true },
+        { direcao: 'straight', ativa: false },
+      ];
+    }
+    return [
+      { direcao: 'straight', ativa: true },
+      { direcao: 'straight', ativa: true },
+    ];
+  }
+
   return [{ direcao: 'straight', ativa: true }];
 }
 
@@ -377,6 +400,28 @@ export async function calcularRotasAlternativas(
 
       const tipoNormalizado = isManobraRotunda(mType, mMod) ? 'roundabout' : mType;
 
+      // Calcula o ângulo real da saída da rotunda relativamente ao sentido de entrada (0° = em frente, +90° = direita, -90° = esquerda, 180° = inversão)
+      let anguloSaidaRotunda: number | undefined = undefined;
+      if (tipoNormalizado === 'roundabout') {
+        const bBefore = typeof s.maneuver?.bearing_before === 'number' ? s.maneuver.bearing_before : undefined;
+        let bAfter = typeof s.maneuver?.bearing_after === 'number' ? s.maneuver.bearing_after : undefined;
+
+        // Se o passo seguinte for `exit roundabout`, o bearing_after desse passo dá o rumo exato da saída!
+        const nextS = stepsRaw[idx + 1];
+        if (nextS && isManobraRotunda(nextS.maneuver?.type, nextS.maneuver?.modifier)) {
+          if (typeof nextS.maneuver?.bearing_after === 'number') {
+            bAfter = nextS.maneuver.bearing_after;
+          }
+        }
+
+        if (typeof bBefore === 'number' && typeof bAfter === 'number') {
+          let rel = ((bAfter - bBefore + 540) % 360) - 180;
+          // Evita ângulos demasiado próximos da entrada (180°) para manter legibilidade gráfica
+          if (Math.abs(rel) > 165) rel = rel >= 0 ? 155 : -155;
+          anguloSaidaRotunda = Math.round(rel);
+        }
+      }
+
       return {
         instrucao: traduzirManobraOSRM(tipoNormalizado, mMod, exitNum),
         rua: s.name || s.ref || 'Via sem nome',
@@ -384,6 +429,7 @@ export async function calcularRotasAlternativas(
         tipoManobra: tipoNormalizado,
         modificador: mMod,
         saidaRotunda: exitNum,
+        anguloSaidaRotunda,
         coordenada: [
           s.maneuver?.location?.[1] || origem.lat,
           s.maneuver?.location?.[0] || origem.lng,

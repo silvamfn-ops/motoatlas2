@@ -540,9 +540,15 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         bearing: 0,
         pixelRatio: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 3) : 2,
         attributionControl: { compact: true },
+        dragPan: true,
         dragRotate: true,
         touchZoomRotate: true,
+        doubleClickZoom: true,
+        scrollZoom: true,
       });
+      map.dragPan.enable();
+      map.touchZoomRotate.enable();
+      map.doubleClickZoom.enable();
 
       map.on('load', () => {
         mapReadyRef.current = true;
@@ -615,6 +621,16 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       };
 
       const onTouchStartLP = (ev: TouchEvent) => {
+        if (ev.touches.length >= 2) {
+          limparLongPress();
+          // Ao abrir/fechar 2 dedos (pinch-zoom), liberta imediatamente o seguimento automático
+          // para o utilizador ampliar livremente qualquer ponto do mapa sem o GPS puxar de volta.
+          if (seguirMotoRef.current) {
+            seguirMotoRef.current = false;
+            onUserDragMap?.();
+          }
+          return;
+        }
         if (ev.touches.length !== 1) {
           limparLongPress();
           return;
@@ -667,11 +683,25 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         });
       }
 
-      if (onUserDragMap) {
-        map.on('dragstart', () => {
-          onUserDragMap();
-        });
-      }
+      const libertarSeguimentoUsuario = () => {
+        if (seguirMotoRef.current) {
+          seguirMotoRef.current = false;
+        }
+        onUserDragMap?.();
+      };
+
+      map.on('dragstart', libertarSeguimentoUsuario);
+      map.on('zoomstart', (ev: any) => {
+        // Apenas liberta se o zoom tiver sido iniciado por gesto do utilizador (originalEvent presente)
+        if (ev?.originalEvent) {
+          libertarSeguimentoUsuario();
+        }
+      });
+      map.on('rotatestart', (ev: any) => {
+        if (ev?.originalEvent) {
+          libertarSeguimentoUsuario();
+        }
+      });
 
       mapInstanceRef.current = map;
 

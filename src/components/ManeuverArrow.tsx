@@ -14,6 +14,7 @@ interface ManeuverArrowProps {
   tipoManobra?: string;
   modificador?: string;
   saidaRotunda?: number;
+  anguloSaidaRotunda?: number;
   className?: string;
   strokeWidth?: number;
   corDestaqueRotunda?: string;
@@ -24,6 +25,7 @@ export const ManeuverArrow: React.FC<ManeuverArrowProps> = ({
   tipoManobra,
   modificador,
   saidaRotunda,
+  anguloSaidaRotunda,
   className = 'w-7 h-7 text-sky-300',
   strokeWidth = 2.5,
   corDestaqueRotunda = '#fbbf24',
@@ -36,12 +38,37 @@ export const ManeuverArrow: React.FC<ManeuverArrowProps> = ({
   if (isManobraRotunda(tipoManobra, modificador)) {
     const exitNum = typeof saidaRotunda === 'number' && saidaRotunda > 0 ? saidaRotunda : 2;
     let rotationDeg = 0;
-    if (exitNum === 1) rotationDeg = 90;
-    else if (exitNum === 2) rotationDeg = 0;
-    else if (exitNum === 3) rotationDeg = -90;
-    else if (exitNum >= 4) rotationDeg = 180;
+    if (typeof anguloSaidaRotunda === 'number' && Number.isFinite(anguloSaidaRotunda)) {
+      rotationDeg = anguloSaidaRotunda;
+    } else if (exitNum === 1) {
+      rotationDeg = 82;
+    } else if (exitNum === 2) {
+      rotationDeg = 0;
+    } else if (exitNum === 3) {
+      rotationDeg = -82;
+    } else if (exitNum >= 4) {
+      rotationDeg = -148;
+    }
 
     const isBold = strokeWidth >= 3.2;
+    const r = 17;
+    const cx = 32;
+    const cy = 32;
+
+    // Arco de circulação na rotunda (sentido anti-horário em Portugal: entra a 180° / fundo, sai a `rotationDeg`)
+    // Ângulo SVG: 0° = topo (12h), +90° = direita (3h), 180° = fundo (6h), -90° = esquerda (9h)
+    const startRad = Math.PI / 2; // fundo (x=32, y=49)
+    const exitClockRad = ((rotationDeg - 90) * Math.PI) / 180;
+    const endX = cx + r * Math.cos(exitClockRad);
+    const endY = cy + r * Math.sin(exitClockRad);
+
+    // Sentido anti-horário: de fundo (90° SVG) até ao ângulo da saída
+    let sweepDelta = (90 - (rotationDeg - 90) + 360) % 360;
+    if (sweepDelta < 35) sweepDelta = 35;
+    const largeArcFlag = sweepDelta > 180 ? 1 : 0;
+    const arcPath = `M ${cx} ${cy + r} A ${r} ${r} 0 ${largeArcFlag} 0 ${endX.toFixed(2)} ${endY.toFixed(2)}`;
+
+    const ghostStubAngles = [82, 0, -82].filter((a) => Math.abs(a - rotationDeg) > 28);
 
     return (
       <div className="relative flex items-center justify-center w-full h-full">
@@ -51,45 +78,77 @@ export const ManeuverArrow: React.FC<ManeuverArrowProps> = ({
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
         >
-          <path
-            d="M32 61 V47"
-            stroke="currentColor"
-            strokeWidth={isBold ? 7.5 : 5.5}
-            strokeLinecap="round"
-          />
+          {/* Ramais secundários (saídas não tomadas) para dar leitura imediata de rotunda real */}
+          {ghostStubAngles.map((ang) => (
+            <g key={ang} transform={`rotate(${ang} 32 32)`}>
+              <line
+                x1="32"
+                y1="15"
+                x2="32"
+                y2="8"
+                stroke="currentColor"
+                strokeWidth={isBold ? 4 : 3}
+                strokeOpacity="0.32"
+                strokeLinecap="round"
+              />
+            </g>
+          ))}
+
+          {/* Anel base da rotunda */}
           <circle
             cx="32"
             cy="32"
-            r="14.5"
+            r={r}
             stroke="currentColor"
-            strokeWidth={isBold ? 7 : 5}
-            strokeOpacity={isBold ? '1' : '0.85'}
+            strokeWidth={isBold ? 5.5 : 4.2}
+            strokeOpacity="0.34"
           />
+
+          {/* Via de aproximação inferior (entrada) */}
+          <path
+            d="M32 62 V49"
+            stroke={corDestaqueRotunda}
+            strokeWidth={isBold ? 6.8 : 5.2}
+            strokeLinecap="round"
+          />
+
+          {/* Trajetória iluminada dentro da rotunda até à saída */}
+          <path
+            d={arcPath}
+            stroke={corDestaqueRotunda}
+            strokeWidth={isBold ? 6.8 : 5.2}
+            strokeLinecap="round"
+          />
+
+          {/* Braço e seta direcional na posição exata da saída */}
           <g transform={`rotate(${rotationDeg} 32 32)`}>
             <path
-              d="M32 17.5 V4"
+              d="M32 15 V3.5"
               stroke={corDestaqueRotunda}
-              strokeWidth={isBold ? 8 : 6}
+              strokeWidth={isBold ? 7.2 : 5.5}
               strokeLinecap="round"
             />
             <path
-              d="M23.5 12 L32 3.5 L40.5 12"
+              d="M24 10.5 L32 2.5 L40 10.5"
               stroke={corDestaqueRotunda}
-              strokeWidth={isBold ? 7.5 : 5.5}
+              strokeWidth={isBold ? 7 : 5.2}
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </g>
         </svg>
 
+        {/* Número da saída bem legível no centro da rotunda */}
         <span
-          className={`absolute inset-0 flex items-center justify-center text-base sm:text-xl font-black pointer-events-none ${
+          className={`absolute inset-0 flex items-center justify-center font-black pointer-events-none leading-none ${
+            isBold ? 'text-xl sm:text-2xl' : 'text-xs'
+          } ${
             invertido
-              ? 'text-zinc-950 drop-shadow-[0_1px_2px_rgba(255,255,255,0.9)]'
-              : 'text-white drop-shadow-[0_2px_4px_rgba(0,0,0,1)]'
+              ? 'text-zinc-950'
+              : 'text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]'
           }`}
         >
-          {typeof saidaRotunda === 'number' && saidaRotunda > 0 ? saidaRotunda : 'O'}
+          {typeof saidaRotunda === 'number' && saidaRotunda > 0 ? saidaRotunda : '•'}
         </span>
       </div>
     );
@@ -129,12 +188,12 @@ export const LaneGuidanceBar: React.FC<LaneGuidanceBarProps> = ({
   if (!faixas || faixas.length <= 1) return null;
 
   const renderIconeFaixa = (dir: FaixaVia['direcao'], ativa: boolean) => {
-    const cls = `${grande ? 'w-8 h-8' : 'w-5 h-5'} ${
+    const cls = `${grande ? 'w-9 h-9' : 'w-6 h-6'} ${
       ativa
-        ? 'stroke-[3.8]'
+        ? 'stroke-[4]'
         : invertido
         ? 'text-zinc-400 stroke-[2.2]'
-        : 'text-slate-500 stroke-[2]'
+        : 'text-zinc-600 stroke-[2.2]'
     }`;
     const style = ativa
       ? { color: invertido ? '#09090b' : corAtivaHex || '#fde047' }
@@ -158,23 +217,23 @@ export const LaneGuidanceBar: React.FC<LaneGuidanceBarProps> = ({
 
   return (
     <div
-      className={`inline-flex items-center border-2 rounded-xl overflow-hidden ${
+      className={`inline-flex items-stretch border-2 rounded-2xl overflow-hidden ${
         invertido
-          ? 'divide-x-2 divide-zinc-400 bg-[#e7ebe4] border-zinc-900 shadow-sm'
-          : 'divide-x divide-zinc-700 bg-zinc-950 border-zinc-700'
-      } ${grande ? 'px-2.5 py-1.5' : 'px-1.5 py-1'}`}
-      title="Antevisão de Faixas (Lane Guidance)"
+          ? 'divide-x-2 divide-dashed divide-zinc-500 bg-[#dfe4db] border-zinc-900 shadow-sm'
+          : 'divide-x-2 divide-dashed divide-zinc-700 bg-zinc-950 border-zinc-700'
+      }`}
+      title="Via a seguir (Lane Guidance)"
     >
       {faixas.map((f, idx) => (
         <div
           key={idx}
-          className={`flex items-center justify-center ${
-            grande ? 'px-3.5 py-1' : 'px-2.5 py-0.5'
+          className={`flex flex-col items-center justify-center ${
+            grande ? 'px-4 py-2' : 'px-3 py-1.5'
           } ${
             f.ativa
               ? invertido
-                ? 'bg-amber-300/70'
-                : 'bg-white/10'
+                ? 'bg-amber-300/85'
+                : 'bg-white/15'
               : ''
           }`}
         >

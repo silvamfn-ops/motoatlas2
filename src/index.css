@@ -44,11 +44,15 @@ select option {
   scrollbar-width: none;
 }
 
-.maplibregl-map {
+.maplibregl-map,
+.maplibregl-canvas-container,
+.maplibregl-canvas {
   font-family: inherit;
   width: 100% !important;
   height: 100% !important;
   background: #020617 !important;
+  touch-action: none !important;
+  -ms-touch-action: none !important;
 }
 
 .maplibregl-ctrl-attrib {
