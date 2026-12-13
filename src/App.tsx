@@ -2610,7 +2610,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.1.1)
+              Guardar (v2.1.2)
             </button>
           </div>
         </form>
@@ -3248,7 +3248,7 @@ export default function App() {
       className="fixed inset-0 w-screen h-screen bg-slate-950 flex flex-col sm:flex-row overflow-hidden select-none"
     >
       {!soMapaExpandido && (
-        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[54vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col justify-between z-20 overflow-y-auto">
+        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[54vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col justify-between z-20 overflow-y-auto overscroll-contain">
           <div className="p-2 bg-slate-950/95 border-b border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
             <button
               onClick={() => {

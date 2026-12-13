@@ -462,15 +462,23 @@ export function construirEstiloVetorialMapLibre(
         {
           id: 'background',
           type: 'background',
-          paint: { 'background-color': bgCor },
+          paint: { 'background-color': dark ? '#080e1c' : '#e2e8f0' },
+        },
+        {
+          id: 'landuse-urban',
+          type: 'fill',
+          source: 'protomaps',
+          'source-layer': 'landuse',
+          filter: ['in', 'pmap:kind', 'residential', 'urban_area', 'commercial', 'industrial', 'suburb'],
+          paint: { 'fill-color': dark ? '#0d1526' : '#f1f5f9', 'fill-opacity': 0.7 },
         },
         {
           id: 'landuse-parks',
           type: 'fill',
           source: 'protomaps',
           'source-layer': 'landuse',
-          filter: ['in', 'pmap:kind', 'park', 'forest', 'nature_reserve', 'wood', 'grass'],
-          paint: { 'fill-color': parqueCor, 'fill-opacity': 0.82 },
+          filter: ['in', 'pmap:kind', 'park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery'],
+          paint: { 'fill-color': dark ? '#0b2922' : '#bbf7d0', 'fill-opacity': 0.85 },
         },
         {
           id: 'water',
@@ -478,7 +486,7 @@ export function construirEstiloVetorialMapLibre(
           source: 'protomaps',
           'source-layer': 'water',
           paint: {
-            'fill-color': aguaCor,
+            'fill-color': dark ? '#0c2d57' : '#7dd3fc',
             'fill-outline-color': dark ? '#38bdf8' : '#0284c7',
           },
         },
@@ -490,7 +498,7 @@ export function construirEstiloVetorialMapLibre(
               'source-layer': 'buildings',
               minzoom: 13.5,
               paint: {
-                'fill-extrusion-color': dark ? '#263449' : '#cbd5e1',
+                'fill-extrusion-color': dark ? '#1e293b' : '#cbd5e1',
                 'fill-extrusion-height': [
                   'interpolate',
                   ['linear'],
@@ -511,21 +519,35 @@ export function construirEstiloVetorialMapLibre(
               'source-layer': 'buildings',
               minzoom: 13.5,
               paint: {
-                'fill-color': edificioCor,
+                'fill-color': dark ? '#141e33' : '#dce3ec',
                 'fill-outline-color': dark ? '#334155' : '#94a3b8',
-                'fill-opacity': 0.65,
+                'fill-opacity': 0.88,
               },
             } as LayerSpecification),
+        {
+          id: 'roads-path-pedestrian',
+          type: 'line',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          filter: ['in', 'pmap:kind', 'path', 'pedestrian', 'footway', 'cycleway'],
+          minzoom: 14,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': dark ? '#475569' : '#94a3b8',
+            'line-dasharray': [2, 2],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.4, 17, 3.6],
+          },
+        },
         {
           id: 'roads-minor-casing',
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service'],
+          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service', 'residential', 'unclassified'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#020617' : '#94a3b8',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.4, 15, 6.2, 18, 13.5],
+            'line-color': dark ? '#020617' : '#475569',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.4, 15, 8.6, 18, 18.0],
           },
         },
         {
@@ -533,11 +555,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service'],
+          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service', 'residential', 'unclassified'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#334155' : '#ffffff',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 0.9, 15, 4.4, 18, 10.5],
+            'line-color': dark ? '#64748b' : '#ffffff',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 6.2, 18, 14.0],
           },
         },
         {
@@ -549,7 +571,7 @@ export function construirEstiloVetorialMapLibre(
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#020617' : '#78350f',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.0, 13, 6.8, 17, 15.5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.0, 13, 9.6, 17, 19.5],
           },
         },
         {
@@ -563,10 +585,10 @@ export function construirEstiloVetorialMapLibre(
             'line-color': [
               'case',
               ['==', ['get', 'pmap:kind'], 'major_road'],
-              estradaNacionalCor,
-              ruaSecundariaCor,
+              dark ? '#f59e0b' : '#f59e0b',
+              dark ? '#94a3b8' : '#fef08a',
             ],
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.3, 13, 5.0, 17, 12.5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.0, 13, 7.2, 17, 15.5],
           },
         },
         {
@@ -578,7 +600,7 @@ export function construirEstiloVetorialMapLibre(
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#e0f2fe' : '#0c4a6e',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 12, 7.6, 16, 17.5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.4, 12, 10.4, 16, 21.0],
           },
         },
         {
@@ -589,8 +611,8 @@ export function construirEstiloVetorialMapLibre(
           filter: ['==', 'pmap:kind', 'highway'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': autoestradaCor,
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.6, 12, 5.8, 16, 14.5],
+            'line-color': dark ? '#0ea5e9' : '#0284c7',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.2, 12, 7.8, 16, 17.0],
           },
         },
         {
@@ -601,15 +623,17 @@ export function construirEstiloVetorialMapLibre(
           minzoom: 11.5,
           layout: {
             'symbol-placement': 'line',
+            'symbol-spacing': 320,
             'text-font': ['Noto Sans Regular'],
             'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name'], ['get', 'ref']],
-            'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 10.5, 16, 14],
-            'text-max-angle': 30,
+            'text-size': ['interpolate', ['linear'], ['zoom'], 11.5, 11, 16, 14],
+            'text-padding': 8,
+            'text-max-angle': 28,
           },
           paint: {
             'text-color': textoCor,
             'text-halo-color': textoHalo,
-            'text-halo-width': 2.0,
+            'text-halo-width': 2.2,
           },
         },
         {
@@ -622,11 +646,12 @@ export function construirEstiloVetorialMapLibre(
             'text-font': ['Noto Sans Bold'],
             'text-field': ['coalesce', ['get', 'name:pt'], ['get', 'name']],
             'text-size': ['interpolate', ['linear'], ['zoom'], 7, 11.5, 13, 16.5],
+            'text-padding': 10,
           },
           paint: {
             'text-color': textoCor,
             'text-halo-color': textoHalo,
-            'text-halo-width': 2.2,
+            'text-halo-width': 2.4,
           },
         },
       ];
