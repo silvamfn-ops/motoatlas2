@@ -52,6 +52,7 @@ import { FreeRideView } from './components/FreeRideView';
 import {
   carregarUrlsCatalogoRegioes,
   descarregarRegiaoPMTilesPorUrl,
+  EstiloMapaTipo,
   formatarTamanhoMB,
   guardarUrlsCatalogoRegioes,
   inicializarProtocoloPMTiles,
