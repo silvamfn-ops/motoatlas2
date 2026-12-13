@@ -2535,207 +2535,221 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Dados da Máquina: Modelo e Matrícula */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Modelo da Mota
-                    </label>
-                    <input
-                      type="text"
-                      value={modeloMota}
-                      onChange={(e) => setModeloMota(e.target.value)}
-                      placeholder="Ex: CB500X, Africa Twin, NT1100..."
-                      className="w-full rounded-xl px-3 py-2 text-sm"
-                    />
+                {/* Dados da Máquina: Modelo e Matrícula (lado a lado em vertical e horizontal) */}
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="space-y-1 min-w-0">
+                      <label className="text-[11px] font-extrabold uppercase tracking-wide text-slate-300 block truncate">
+                        Modelo da Mota
+                      </label>
+                      <input
+                        type="text"
+                        value={modeloMota}
+                        onChange={(e) => setModeloMota(e.target.value)}
+                        placeholder="Ex: NC750X, NT1100..."
+                        className="w-full rounded-xl px-2.5 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1 min-w-0">
+                      <label className="text-[11px] font-extrabold uppercase tracking-wide text-slate-300 block truncate">
+                        Matrícula
+                      </label>
+                      <input
+                        type="text"
+                        value={matriculaMota}
+                        onChange={(e) => setMatriculaMota(e.target.value.toUpperCase())}
+                        placeholder="00-AA-00"
+                        className="w-full rounded-xl px-2.5 py-2 text-sm uppercase"
+                      />
+                    </div>
                   </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Matrícula (Opcional)
-                    </label>
-                    <input
-                      type="text"
-                      value={matriculaMota}
-                      onChange={(e) => setMatriculaMota(e.target.value.toUpperCase())}
-                      placeholder="Ex: 00-AA-00"
-                      className="w-full rounded-xl px-3 py-2 text-sm uppercase"
-                    />
+
+                  {/* Depósito, Consumo Médio e Autonomia (3 colunas alinhadas com rótulos de 1 linha) */}
+                  <div className="grid grid-cols-3 gap-2 items-end pt-1 border-t border-slate-800/80">
+                    <div className="space-y-1 min-w-0">
+                      <label className="text-[11px] font-extrabold text-slate-200 block truncate">
+                        Depósito (L)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.5"
+                        min={4}
+                        max={40}
+                        value={capacidadeDepositoL}
+                        onChange={(e) => {
+                          const litros = Number(e.target.value);
+                          setCapacidadeDepositoL(litros);
+                          if (litros > 0 && consumoMedioL100 > 0) {
+                            setAutonomiaDepositoKm(Math.round((litros / consumoMedioL100) * 100));
+                          }
+                        }}
+                        className="w-full rounded-xl px-2.5 py-2 text-sm font-bold text-center"
+                      />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <label className="text-[11px] font-extrabold text-slate-200 block truncate">
+                        Consumo (L/100)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.1"
+                        min={1.5}
+                        max={15}
+                        value={consumoMedioL100}
+                        onChange={(e) => {
+                          const cons = Number(e.target.value);
+                          setConsumoMedioL100(cons);
+                          if (capacidadeDepositoL > 0 && cons > 0) {
+                            setAutonomiaDepositoKm(Math.round((capacidadeDepositoL / cons) * 100));
+                          }
+                        }}
+                        className="w-full rounded-xl px-2.5 py-2 text-sm font-bold text-center"
+                      />
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <label className="text-[11px] font-extrabold text-amber-300 block truncate">
+                        Autonomia (km)
+                      </label>
+                      <input
+                        type="number"
+                        min={80}
+                        max={700}
+                        value={autonomiaDepositoKm}
+                        onChange={(e) => setAutonomiaDepositoKm(Number(e.target.value))}
+                        className="w-full rounded-xl px-2.5 py-2 text-sm font-bold text-center"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                {/* Depósito, Consumo Médio e Autonomia */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Depósito (Litros)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.5"
-                      min={4}
-                      max={40}
-                      value={capacidadeDepositoL}
-                      onChange={(e) => {
-                        const litros = Number(e.target.value);
-                        setCapacidadeDepositoL(litros);
-                        if (litros > 0 && consumoMedioL100 > 0) {
-                          setAutonomiaDepositoKm(Math.round((litros / consumoMedioL100) * 100));
-                        }
-                      }}
-                      className="w-full rounded-xl px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Consumo (L/100km)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.1"
-                      min={1.5}
-                      max={15}
-                      value={consumoMedioL100}
-                      onChange={(e) => {
-                        const cons = Number(e.target.value);
-                        setConsumoMedioL100(cons);
-                        if (capacidadeDepositoL > 0 && cons > 0) {
-                          setAutonomiaDepositoKm(Math.round((capacidadeDepositoL / cons) * 100));
-                        }
-                      }}
-                      className="w-full rounded-xl px-3 py-2 text-sm"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-amber-300">
-                      Autonomia Total (km)
-                    </label>
-                    <input
-                      type="number"
-                      min={80}
-                      max={700}
-                      value={autonomiaDepositoKm}
-                      onChange={(e) => setAutonomiaDepositoKm(Number(e.target.value))}
-                      className="w-full rounded-xl px-3 py-2 text-sm"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300">
-                  <span>
-                    Autonomia estimada pelo consumo:{' '}
+                <div className="grid grid-cols-2 gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300">
+                  <div className="truncate">
+                    Cálculo consumo:{' '}
                     <strong className="text-emerald-300">~{autonomiaCalculadaPorConsumo} km</strong>
-                  </span>
-                  <span>
-                    Corrente: <strong className="text-sky-300">{Math.round(kmDesdeLubrificacao)} / 600 km</strong>
-                  </span>
+                  </div>
+                  <div className="text-right truncate">
+                    Corrente:{' '}
+                    <strong className="text-sky-300">{Math.round(kmDesdeLubrificacao)} / 600 km</strong>
+                  </div>
                 </div>
       </div>
     );
 
     const renderConteudoCondutor = () => (
-      <div className="space-y-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Nome / Alcunha do Piloto
-                    </label>
-                    <input
-                      type="text"
-                      value={nomeCondutor}
-                      onChange={(e) => setNomeCondutor(e.target.value)}
-                      placeholder="Ex: Piloto MotoAtlas"
-                      className="w-full rounded-xl px-3 py-2 text-sm"
-                    />
-                  </div>
+      <div className="space-y-2.5">
+        {/* Perfil do Piloto & Preferências de Alerta */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-2.5 space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1 min-w-0">
+              <label className="text-[11px] font-extrabold uppercase tracking-wide text-slate-300 block truncate">
+                Nome / Alcunha
+              </label>
+              <input
+                type="text"
+                value={nomeCondutor}
+                onChange={(e) => setNomeCondutor(e.target.value)}
+                placeholder="Ex: Piloto MotoAtlas"
+                className="w-full rounded-xl px-2.5 py-2 text-sm"
+              />
+            </div>
 
-                  <div className="space-y-1">
-                    <label className="text-xs font-extrabold text-slate-200">
-                      Margem de Alerta Radar
-                    </label>
-                    <select
-                      value={excessoVelocidade}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setExcessoVelocidade(val);
-                        localStorage.setItem('excesso_velocidade_kmh', String(val));
-                      }}
-                      className="w-full rounded-xl px-3 py-2 text-sm font-extrabold"
-                    >
-                      <option value={0}>0 km/h (Rigoroso)</option>
-                      <option value={5}>+5 km/h</option>
-                      <option value={10}>+10 km/h</option>
-                      <option value={15}>+15 km/h</option>
-                      <option value={20}>+20 km/h</option>
-                    </select>
-                  </div>
+            <div className="space-y-1 min-w-0">
+              <label className="text-[11px] font-extrabold uppercase tracking-wide text-slate-300 block truncate">
+                Margem Radar
+              </label>
+              <select
+                value={excessoVelocidade}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setExcessoVelocidade(val);
+                  localStorage.setItem('excesso_velocidade_kmh', String(val));
+                }}
+                className="w-full rounded-xl px-2.5 py-2 text-sm font-extrabold"
+              >
+                <option value={0}>0 km/h (Rigoroso)</option>
+                <option value={5}>+5 km/h</option>
+                <option value={10}>+10 km/h</option>
+                <option value={15}>+15 km/h</option>
+                <option value={20}>+20 km/h</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-extrabold text-slate-200 truncate">
+                Desvio máximo IA (chuva / pontos negros)
+              </label>
+              <span className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-black shrink-0">
+                +{toleranciaDesvioMin} min
+              </span>
+            </div>
+            <input
+              type="range"
+              min={5}
+              max={45}
+              step={5}
+              value={toleranciaDesvioMin}
+              onChange={(e) => setToleranciaDesvioMin(Number(e.target.value))}
+              className="w-full accent-amber-500 h-6"
+            />
+          </div>
+        </div>
+
+        {/* Aprendizagem Local de Hábitos de Condução (100% Offline) */}
+        <div className="bg-slate-900/90 border border-sky-500/40 rounded-xl p-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-extrabold uppercase text-sky-300 flex items-center gap-1.5 truncate">
+              <Sparkles className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Memória & Hábitos (100% Local)</span>
+            </span>
+            {perfilHabitos.totalViagensAnalisadas > 0 && (
+              <button
+                type="button"
+                onClick={() => setPerfilHabitos(limparPerfilHabitos())}
+                className="text-[11px] font-bold text-rose-300 hover:text-rose-200 underline shrink-0"
+              >
+                Limpar
+              </button>
+            )}
+          </div>
+
+          {perfilHabitos.totalViagensAnalisadas > 0 ? (
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg py-1.5 px-1">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Viagens</div>
+                  <div className="text-xs font-black text-white">{perfilHabitos.totalViagensAnalisadas}</div>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-extrabold text-slate-200">
-                    Desvio máximo aceitável para evitar chuva/pontos negros: {toleranciaDesvioMin} min
-                  </label>
-                  <input
-                    type="range"
-                    min={5}
-                    max={45}
-                    step={5}
-                    value={toleranciaDesvioMin}
-                    onChange={(e) => setToleranciaDesvioMin(Number(e.target.value))}
-                    className="w-full accent-amber-500 h-8"
-                  />
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg py-1.5 px-1">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Distância</div>
+                  <div className="text-xs font-black text-emerald-300">{perfilHabitos.totalKmAnalisados} km</div>
                 </div>
-
-                {/* Aprendizagem Local de Hábitos de Condução (100% Offline) */}
-                <div className="bg-slate-900/90 border border-sky-500/40 rounded-xl p-3 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4" />
-                      <span>Memória & Hábitos de Condução (100% Local)</span>
-                    </span>
-                    {perfilHabitos.totalViagensAnalisadas > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setPerfilHabitos(limparPerfilHabitos())}
-                        className="text-[11px] font-bold text-rose-300 hover:text-rose-200 underline"
-                      >
-                        Limpar memória
-                      </button>
-                    )}
-                  </div>
-
-                  {perfilHabitos.totalViagensAnalisadas > 0 ? (
-                    <div className="space-y-1.5 text-xs text-slate-300">
-                      <div className="flex flex-wrap gap-3">
-                        <span>
-                          Viagens analisadas: <strong className="text-white">{perfilHabitos.totalViagensAnalisadas}</strong>
-                        </span>
-                        <span>
-                          Distância acumulada: <strong className="text-emerald-300">{perfilHabitos.totalKmAnalisados} km</strong>
-                        </span>
-                        <span>
-                          Ritmo médio: <strong className="text-amber-300">{perfilHabitos.velocidadeCruzeiroGlobalKmh} km/h</strong>
-                        </span>
-                      </div>
-                      {perfilHabitos.corredores.length > 0 && (
-                        <div className="text-[11px] text-slate-400">
-                          Corredores frequentes:{' '}
-                          <strong className="text-slate-200">
-                            {perfilHabitos.corredores
-                              .slice(0, 3)
-                              .map((c) => `${c.destinoChave} (${c.totalViagens}x)`)
-                              .join(' • ')}
-                          </strong>
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <p className="text-[11px] text-slate-400">
-                      A aplicação aprende automaticamente os teus corredores habituais, horários de viagem, tempos reais e travagens fortes a cada percurso concluído — tudo guardado apenas neste dispositivo.
-                    </p>
-                  )}
+                <div className="bg-slate-950/80 border border-slate-800 rounded-lg py-1.5 px-1">
+                  <div className="text-[10px] text-slate-400 uppercase font-bold">Ritmo</div>
+                  <div className="text-xs font-black text-amber-300">{perfilHabitos.velocidadeCruzeiroGlobalKmh} km/h</div>
                 </div>
+              </div>
+              {perfilHabitos.corredores.length > 0 && (
+                <div className="text-[11px] text-slate-400 truncate">
+                  Rotas frequentes:{' '}
+                  <strong className="text-slate-200">
+                    {perfilHabitos.corredores
+                      .slice(0, 3)
+                      .map((c) => `${c.destinoChave} (${c.totalViagens}x)`)
+                      .join(' • ')}
+                  </strong>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-400 leading-snug">
+              Aprende automaticamente os teus corredores habituais, tempos reais e travagens fortes a cada percurso concluído — guardado apenas neste dispositivo.
+            </p>
+          )}
+        </div>
       </div>
     );
 
@@ -2881,41 +2895,39 @@ export default function App() {
 
                 {/* Cópia de Segurança Integral (Exportar / Restaurar) */}
                 <div className="bg-sky-950/35 border border-sky-500/40 rounded-xl p-3 space-y-2.5">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
-                        <Download className="w-4 h-4 shrink-0" />
-                        <span>Cópia de Segurança Integral (Backup)</span>
-                      </div>
-                      <p className="text-[11px] text-slate-300 mt-0.5">
-                        Exporta ou restaura num único ficheiro <span className="font-mono text-sky-200">.json</span> toda a tua MotoAtlas: mota, odómetros, atalhos, trilhos GPX/KMZ, diário de bordo, radares pessoais, chaves API e definições.
-                      </p>
+                  <div className="space-y-1">
+                    <div className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
+                      <Download className="w-4 h-4 shrink-0" />
+                      <span>Cópia de Segurança Integral (Backup)</span>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={handleExportarCopiaSeguranca}
-                        className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Guardar Cópia</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => inputRestauroBackupRef.current?.click()}
-                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-400/50 text-sky-200 font-extrabold text-xs flex items-center gap-1.5"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Restaurar...</span>
-                      </button>
-                      <input
-                        ref={inputRestauroBackupRef}
-                        type="file"
-                        accept=".json,application/json"
-                        onChange={handleImportarCopiaSeguranca}
-                        className="hidden"
-                      />
-                    </div>
+                    <p className="text-[11px] text-slate-300 leading-snug">
+                      Exporta ou restaura num único ficheiro <span className="font-mono text-sky-200">.json</span> toda a tua MotoAtlas (mota, odómetros, atalhos, trilhos GPX/KMZ, diário de bordo, radares pessoais, chaves API e definições).
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleExportarCopiaSeguranca}
+                      className="w-full py-2 px-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 shadow"
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>Guardar Cópia</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => inputRestauroBackupRef.current?.click()}
+                      className="w-full py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-400/50 text-sky-200 font-extrabold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <Upload className="w-3.5 h-3.5 shrink-0" />
+                      <span>Restaurar...</span>
+                    </button>
+                    <input
+                      ref={inputRestauroBackupRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={handleImportarCopiaSeguranca}
+                      className="hidden"
+                    />
                   </div>
                   {estadoBackupMsg && (
                     <div className="text-[11px] font-bold text-emerald-300 bg-slate-950/80 border border-emerald-500/40 rounded-lg px-2.5 py-1.5">
@@ -2925,27 +2937,25 @@ export default function App() {
                 </div>
 
                 {/* Zona Segura de Reinicialização Total da Aplicação */}
-                <div className="bg-rose-950/35 border border-rose-500/40 rounded-xl p-3 space-y-2.5">
+                <div className="bg-rose-950/35 border border-rose-500/40 rounded-xl p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold uppercase text-rose-300 flex items-center gap-1.5">
-                        <RefreshCw className="w-4 h-4" />
-                        <span>Reiniciar Aplicação (Repor de Fábrica)</span>
-                      </div>
-                      <p className="text-[11px] text-slate-300 mt-0.5">
-                        Apaga todas as preferências, atalhos, histórico de viagens, odómetro, radares pessoais e chaves API guardadas neste dispositivo.
-                      </p>
+                    <div className="text-xs font-extrabold uppercase text-rose-300 flex items-center gap-1.5">
+                      <RefreshCw className="w-4 h-4 shrink-0" />
+                      <span>Repor de Fábrica</span>
                     </div>
                     {!confirmarResetTotal && (
                       <button
                         type="button"
                         onClick={() => setConfirmarResetTotal(true)}
-                        className="px-3 py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/60 text-rose-200 font-extrabold text-xs shrink-0"
+                        className="px-3 py-1.5 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/60 text-rose-200 font-extrabold text-xs shrink-0"
                       >
                         Reiniciar App...
                       </button>
                     )}
                   </div>
+                  <p className="text-[11px] text-slate-300 leading-snug">
+                    Apaga todas as preferências, atalhos, histórico de viagens, odómetro, radares pessoais e chaves API guardadas neste dispositivo.
+                  </p>
 
                   {confirmarResetTotal && (
                     <div className="bg-slate-950/90 border border-rose-500 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -3063,21 +3073,23 @@ export default function App() {
                   <div className="text-[11px] font-extrabold text-sky-300">
                     ⬇️ Descarregar Região Diretamente no iPhone (Link HTTPS .pmtiles):
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     <input
                       type="url"
                       value={urlDownloadDiretoPMTiles}
                       onChange={(e) => setUrlDownloadDiretoPMTiles(e.target.value)}
                       placeholder="https://.../andaluzia.pmtiles"
-                      className="flex-1 rounded-xl px-3 py-2 text-xs bg-slate-950 border border-slate-700 text-white"
+                      className="min-w-0 flex-1 rounded-xl px-2.5 py-2 text-xs bg-slate-950 border border-slate-700 text-white"
                     />
                     <button
                       type="button"
                       disabled={Boolean(progressoDownloadPMTiles)}
                       onClick={() => handleIniciarDownloadRegiaoPMTiles(urlDownloadDiretoPMTiles)}
-                      className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-black shrink-0"
+                      title="Descarregar região .pmtiles"
+                      aria-label="Descarregar região .pmtiles"
+                      className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-black flex items-center justify-center shrink-0 shadow"
                     >
-                      Descarregar
+                      <Download className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
@@ -3354,7 +3366,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.2)
+                Guardar (v2.5.3)
               </button>
             </div>
           </div>
@@ -3478,7 +3490,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.2)
+                  Guardar (v2.5.3)
                 </button>
               </div>
             </div>
