@@ -43,6 +43,7 @@ interface MapViewProps {
   soMapaExpandido?: boolean;
   modo3D?: boolean;
   corRotaFluorescente?: string;
+  manobraFocada?: { lat: number; lng: number; instrucao: string; trigger: number } | null;
 }
 
 function deltaAngularCurto(atual: number, alvo: number): number {
@@ -103,6 +104,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   soMapaExpandido = false,
   modo3D = true,
   corRotaFluorescente = 'auto',
+  manobraFocada = null,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<maplibregl.Map | null>(null);
@@ -112,6 +114,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   const endpointMarkersRef = useRef<maplibregl.Marker[]>([]);
   const incidenteMarkersRef = useRef<maplibregl.Marker[]>([]);
   const pendingMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const maneuverFocusMarkerRef = useRef<maplibregl.Marker | null>(null);
   const longPressRingRef = useRef<HTMLDivElement | null>(null);
   const onMapLongPressRef = useRef(onMapLongPress);
   onMapLongPressRef.current = onMapLongPress;
@@ -895,6 +898,41 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       .setLngLat([pontoLongPressPendente.lng, pontoLongPressPendente.lat])
       .addTo(map);
   }, [pontoLongPressPendente]);
+
+  // Destacar e centrar no mapa a próxima curva/manobra ao premir "Próx. Curva"
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (maneuverFocusMarkerRef.current) {
+      maneuverFocusMarkerRef.current.remove();
+      maneuverFocusMarkerRef.current = null;
+    }
+
+    if (!manobraFocada) return;
+
+    const el = document.createElement('div');
+    el.style.cssText =
+      'display:flex;flex-direction:column;align-items:center;pointer-events:none;transform:translateY(-10px);';
+    el.innerHTML = `
+      <div style="background:rgba(2,6,23,0.92);color:#fde047;border:2px solid #facc15;border-radius:10px;padding:3px 8px;font-size:11px;font-weight:900;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,0.85);margin-bottom:4px;">
+        ↪ ${manobraFocada.instrucao}
+      </div>
+      <div style="width:36px;height:36px;border-radius:9999px;background:rgba(250,204,21,0.28);border:3px solid #facc15;display:flex;align-items:center;justify-content:center;box-shadow:0 0 22px rgba(250,204,21,0.95);">
+        <div style="width:12px;height:12px;border-radius:9999px;background:#ffffff;border:2.5px solid #ca8a04;"></div>
+      </div>
+    `;
+
+    maneuverFocusMarkerRef.current = new maplibregl.Marker({ element: el })
+      .setLngLat([manobraFocada.lng, manobraFocada.lat])
+      .addTo(map);
+
+    map.easeTo({
+      center: [manobraFocada.lng, manobraFocada.lat],
+      zoom: Math.max(map.getZoom(), 16.2),
+      duration: 550,
+    });
+  }, [manobraFocada]);
 
   // Atualizar coordenada alvo da mota e criar cursor direcional GPU
   useEffect(() => {

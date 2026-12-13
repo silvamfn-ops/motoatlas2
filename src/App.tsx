@@ -278,6 +278,15 @@ export default function App() {
   const [resumoPosViagem, setResumoPosViagem] = useState<{
     viagem: ViagemGravada;
     encerrarDepois: boolean;
+    destinoViagem?: LocalPonto | null;
+  } | null>(null);
+  const [nomeFavoritoChegada, setNomeFavoritoChegada] = useState<string>('');
+  const [editandoFavoritoChegada, setEditandoFavoritoChegada] = useState<boolean>(false);
+  const [manobraFocadaMapa, setManobraFocadaMapa] = useState<{
+    lat: number;
+    lng: number;
+    instrucao: string;
+    trigger: number;
   } | null>(null);
 
   const [locaisSalvos, setLocaisSalvos] = useState<LocalPonto[]>(() => {
@@ -1117,7 +1126,9 @@ export default function App() {
       const novoPerfil = registarViagemNosHabitos(viagem, viaResumo);
       setPerfilHabitos(novoPerfil);
       if (mostrarResumo) {
-        setResumoPosViagem({ viagem, encerrarDepois });
+        setNomeFavoritoChegada(destino?.nome || '');
+        setEditandoFavoritoChegada(false);
+        setResumoPosViagem({ viagem, encerrarDepois, destinoViagem: destino });
       }
     }
     pontosGravacaoRef.current = [];
@@ -1760,13 +1771,21 @@ export default function App() {
   // MODAL DE RESUMO PÓS-VIAGEM (DISTÂNCIA, TEMPO, VELOCIDADE, ALTITUDE & GPX)
   // ============================================================================
   if (resumoPosViagem) {
-    const { viagem, encerrarDepois } = resumoPosViagem;
+    const { viagem, encerrarDepois, destinoViagem } = resumoPosViagem;
     const horas = Math.floor(viagem.duracaoMin / 60);
     const mins = viagem.duracaoMin % 60;
     const duracaoFormatada = horas > 0 ? `${horas}h ${mins}m` : `${mins} min`;
+    const destinoJaFavorito = destinoViagem
+      ? locaisSalvos.some(
+          (l) =>
+            Math.abs(l.lat - destinoViagem.lat) < 0.0008 &&
+            Math.abs(l.lng - destinoViagem.lng) < 0.0008
+        )
+      : false;
 
     const fecharResumo = async () => {
       setResumoPosViagem(null);
+      setEditandoFavoritoChegada(false);
       if (encerrarDepois) {
         await concluirEncerramentoApp();
       }
@@ -1846,6 +1865,86 @@ export default function App() {
             <span>Pontos GPS gravados: <strong className="text-white">{viagem.pontos.length}</strong></span>
             <span>Guardado no Diário de Bordo</span>
           </div>
+
+          {destinoViagem && (
+            <div className="bg-amber-950/35 border border-amber-500/45 rounded-2xl p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                    Destino Alcançado
+                  </div>
+                  <div className="text-xs font-bold text-white truncate">{destinoViagem.nome}</div>
+                </div>
+                {destinoJaFavorito ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLocaisSalvos((prev) =>
+                        prev.filter(
+                          (l) =>
+                            !(
+                              Math.abs(l.lat - destinoViagem.lat) < 0.0008 &&
+                              Math.abs(l.lng - destinoViagem.lng) < 0.0008
+                            )
+                        )
+                      )
+                    }
+                    className="h-9 px-3 rounded-xl bg-amber-500/25 border border-amber-400 text-amber-300 font-extrabold text-xs flex items-center gap-1.5 shrink-0"
+                  >
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                    <span>Nos Favoritos</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNomeFavoritoChegada(destinoViagem.nome);
+                      setEditandoFavoritoChegada((v) => !v);
+                    }}
+                    className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 shadow"
+                  >
+                    <Star className="w-3.5 h-3.5" />
+                    <span>Guardar Favorito</span>
+                  </button>
+                )}
+              </div>
+
+              {editandoFavoritoChegada && !destinoJaFavorito && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const nomeFinal = nomeFavoritoChegada.trim() || destinoViagem.nome;
+                    setLocaisSalvos((prev) => [
+                      {
+                        ...destinoViagem,
+                        nome: nomeFinal,
+                        subtitulo:
+                          destinoViagem.subtitulo ||
+                          `${destinoViagem.lat.toFixed(4)}, ${destinoViagem.lng.toFixed(4)}`,
+                      },
+                      ...prev,
+                    ]);
+                    setEditandoFavoritoChegada(false);
+                  }}
+                  className="flex items-center gap-2 pt-1"
+                >
+                  <input
+                    type="text"
+                    value={nomeFavoritoChegada}
+                    onChange={(e) => setNomeFavoritoChegada(e.target.value)}
+                    placeholder="Nome do favorito (ex: Casa, Hotel...)"
+                    className="flex-1 min-w-0 !min-h-[38px] !py-1.5 !px-2.5 !text-xs rounded-xl"
+                  />
+                  <button
+                    type="submit"
+                    className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0"
+                  >
+                    Confirmar
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <button
@@ -3442,7 +3541,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.7)
+                Guardar (v2.5.8)
               </button>
             </div>
           </div>
@@ -3566,7 +3665,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.7)
+                  Guardar (v2.5.8)
                 </button>
               </div>
             </div>
@@ -3647,6 +3746,14 @@ export default function App() {
     falarTexto(`${msgManobra} ${msgRad} ${msgPn} ${msgClima}`);
   };
 
+  useEffect(() => {
+    if (!manobraFocadaMapa) return;
+    const timer = window.setTimeout(() => {
+      setManobraFocadaMapa(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [manobraFocadaMapa]);
+
   const avancarProximoPasso = () => {
     if (passosLista.length === 0) return;
     const proxIdx = (indicePassoAtivo + 1) % passosLista.length;
@@ -3655,6 +3762,15 @@ export default function App() {
     const p = passosLista[proxIdx];
     if (p) {
       falarTexto(`Em ${formatarDistanciaVoz(p.distanciaMetros)}, ${p.instrucao} na ${p.rua}.`);
+      if (Array.isArray(p.coordenada) && p.coordenada.length >= 2) {
+        setSeguirMotoNoMapa(false);
+        setManobraFocadaMapa({
+          lat: p.coordenada[0],
+          lng: p.coordenada[1],
+          instrucao: p.instrucao,
+          trigger: Date.now(),
+        });
+      }
     }
   };
 
@@ -4269,7 +4385,7 @@ export default function App() {
               </div>
             </div>
 
-            {!modoConducaoLivre && destino && (() => {
+            {!modoConducaoLivre && !emNavegacao && destino && (() => {
               const jaGuardado = locaisSalvos.some(
                 (l) =>
                   Math.abs(l.lat - destino.lat) < 0.0008 &&
@@ -4331,7 +4447,7 @@ export default function App() {
           </div>
 
           {/* Barra de confirmação rápida para criar atalho do destino verificado no mapa */}
-          {modalSalvarAtalhoDestino && destino && !modoConducaoLivre && (
+          {modalSalvarAtalhoDestino && destino && !modoConducaoLivre && !emNavegacao && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -4998,6 +5114,7 @@ export default function App() {
           soMapaExpandido={soMapaExpandido}
           modo3D={mapaModo3D}
           corRotaFluorescente={corRotaFluorescente}
+          manobraFocada={manobraFocadaMapa}
           pontoLongPressPendente={pontoLongPress}
           onMapClick={(lat, lng) => {
             if (!modoConducaoLivre && !destino) {
