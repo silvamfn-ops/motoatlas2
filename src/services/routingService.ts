@@ -19,6 +19,7 @@ export interface LocalPonto {
   lng: number;
   fonte?: 'google' | 'osm';
   categoria?: string;
+  offRoad?: boolean;
 }
 
 export interface OpcoesPesquisaLocal {
@@ -51,6 +52,12 @@ export interface RotaCompleta extends RotaCandidata {
   radaresRota: RadarSINCRO[];
   incidentesTransitoRota: IncidenteTransito[];
   nivelTransito: 'livre' | 'moderado' | 'lento' | 'parado';
+  aproximacaoOffRoad?: {
+    pontoEstrada: [number, number];
+    pontoDestino: [number, number];
+    distanciaMetros: number;
+    azimuteGraus: number;
+  };
 }
 
 async function pesquisarGooglePlacesPOI(
@@ -395,9 +402,28 @@ export async function calcularRotasAlternativas(
     const radaresRota = detetarRadaresNaRota(coordsLatLng, listaRadaresBase);
     const viasPontosNegros = Array.from(new Set(pontosNegrosRota.map((p) => p.via)));
 
+    const ultimoCoord = coordsLatLng[coordsLatLng.length - 1];
+    const distOffRoadM = ultimoCoord
+      ? Math.round(calcularDistanciaMetros(ultimoCoord[0], ultimoCoord[1], destino.lat, destino.lng))
+      : 0;
+    const temAproximacaoOffRoad = Boolean(ultimoCoord && (destino.offRoad || distOffRoadM > 35) && distOffRoadM > 5);
+    const aproximacaoOffRoad =
+      temAproximacaoOffRoad && ultimoCoord
+        ? {
+            pontoEstrada: ultimoCoord,
+            pontoDestino: [destino.lat, destino.lng] as [number, number],
+            distanciaMetros: distOffRoadM,
+            azimuteGraus: Math.round(
+              calcularBearingGraus(ultimoCoord[0], ultimoCoord[1], destino.lat, destino.lng)
+            ),
+          }
+        : undefined;
+
     return {
       id,
-      resumo: resumoVias,
+      resumo: aproximacaoOffRoad
+        ? `${resumoVias} + ${aproximacaoOffRoad.distanciaMetros}m Off-Road (${aproximacaoOffRoad.azimuteGraus}°)`
+        : resumoVias,
       distanciaKm,
       tempoEstimadoMin,
       atrasoTransitoMin: 0,
@@ -414,6 +440,7 @@ export async function calcularRotasAlternativas(
       pontosNegrosCount: pontosNegrosRota.length,
       pontosNegrosVias: viasPontosNegros,
       pontosAmostragem: extrairPontosAmostragem(coordsObj, tempoEstimadoMin, horaPartida),
+      aproximacaoOffRoad,
     };
   };
 

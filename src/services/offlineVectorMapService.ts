@@ -438,13 +438,58 @@ export function getNomeArquivoPMTilesAtivo(): string {
  * 1) Regiões PMTiles offline locais (Protomaps / OpenStreetMap schema)
  * 2) Tiles vetoriais online gratuitos (OpenFreeMap) quando não há ficheiro local
  */
+export type EstiloMapaTipo = 'noite' | 'dia' | 'carta_militar';
+
 export function construirEstiloVetorialMapLibre(
   modoClaro: boolean,
   usarPMTilesOffline: boolean,
   nomeArquivoPMTiles: string = 'iberia.pmtiles',
-  modo3D: boolean = true
+  modo3D: boolean = true,
+  estiloMapa?: EstiloMapaTipo
 ): StyleSpecification {
-  const dark = !modoClaro;
+  const modoEfetivo: EstiloMapaTipo = estiloMapa || (modoClaro ? 'dia' : 'noite');
+  const isCartaMilitar = modoEfetivo === 'carta_militar';
+  const dark = modoEfetivo === 'noite';
+
+  // Online + Carta Militar: OpenTopoMap (curvas de nível, cotas de altitude, trilhos e estradões)
+  if (isCartaMilitar && !usarPMTilesOffline) {
+    return {
+      version: 8,
+      name: 'MotoAtlas Carta Topográfica Militar',
+      glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+      sources: {
+        opentopomap: {
+          type: 'raster',
+          tiles: [
+            'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
+            'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
+            'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
+          ],
+          tileSize: 256,
+          maxzoom: 17,
+          attribution:
+            '&copy; OpenStreetMap contributors, SRTM | Estilo: &copy; OpenTopoMap (CC-BY-SA)',
+        },
+      },
+      layers: [
+        {
+          id: 'background-carta',
+          type: 'background',
+          paint: { 'background-color': '#efeadd' },
+        },
+        {
+          id: 'opentopomap-raster',
+          type: 'raster',
+          source: 'opentopomap',
+          paint: {
+            'raster-opacity': 1,
+            'raster-contrast': 0.08,
+            'raster-saturation': 0.05,
+          },
+        },
+      ],
+    };
+  }
 
   const bgCor = dark ? '#050914' : '#eef2ea';
   const aguaCor = dark ? '#0b2545' : '#bae6fd';
@@ -465,7 +510,7 @@ export function construirEstiloVetorialMapLibre(
         {
           id: 'background',
           type: 'background',
-          paint: { 'background-color': dark ? '#080e1c' : '#e2e8f0' },
+          paint: { 'background-color': isCartaMilitar ? '#f4f0e4' : dark ? '#080e1c' : '#e2e8f0' },
         },
         {
           id: 'landuse-urban',
@@ -481,7 +526,7 @@ export function construirEstiloVetorialMapLibre(
           source: 'protomaps',
           'source-layer': 'landuse',
           filter: ['match', landuseKind, ['park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery', 'recreation_ground'], true, false],
-          paint: { 'fill-color': dark ? '#0b2922' : '#bbf7d0', 'fill-opacity': 0.85 },
+          paint: { 'fill-color': isCartaMilitar ? '#c5dfb3' : dark ? '#0b2922' : '#bbf7d0', 'fill-opacity': 0.88 },
         },
         {
           id: 'water',
@@ -532,13 +577,13 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['match', roadKind, ['path', 'pedestrian', 'footway', 'cycleway', 'steps'], true, false],
-          minzoom: 14,
+          filter: ['match', roadKind, ['path', 'pedestrian', 'footway', 'cycleway', 'steps', 'track'], true, false],
+          minzoom: isCartaMilitar ? 12 : 14,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#475569' : '#94a3b8',
-            'line-dasharray': [2, 2],
-            'line-width': ['interpolate', ['linear'], ['zoom'], 14, 1.4, 17, 3.6],
+            'line-color': isCartaMilitar ? '#9a3412' : dark ? '#475569' : '#94a3b8',
+            'line-dasharray': [2.5, 2],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 14, 2.2, 17, 4.4],
           },
         },
         {

@@ -6,6 +6,7 @@ import { RadarSINCRO } from '../data/radaresPT';
 import { IncidenteTransito } from '../services/trafficService';
 import {
   construirEstiloVetorialMapLibre,
+  EstiloMapaTipo,
   getNomeArquivoPMTilesAtivo,
   inicializarProtocoloPMTiles,
   isPMTilesOfflineAtivo,
@@ -26,8 +27,11 @@ interface MapViewProps {
   mostrarTransito?: boolean;
   onSelectRota: (id: string) => void;
   onMapClick?: (lat: number, lng: number) => void;
+  onMapLongPress?: (lat: number, lng: number) => void;
+  pontoLongPressPendente?: { lat: number; lng: number } | null;
   layoutTrigger?: any;
   modoClaro?: boolean;
+  estiloMapa?: EstiloMapaTipo;
   mostrarPontosNegros?: boolean;
   mostrarRadares?: boolean;
   seguirMoto?: boolean;
@@ -80,8 +84,11 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   mostrarTransito = true,
   onSelectRota,
   onMapClick,
+  onMapLongPress,
+  pontoLongPressPendente = null,
   layoutTrigger,
   modoClaro = false,
+  estiloMapa,
   mostrarPontosNegros = true,
   mostrarRadares = true,
   seguirMoto = false,
@@ -97,6 +104,10 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
   const endpointMarkersRef = useRef<maplibregl.Marker[]>([]);
   const incidenteMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const pendingMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const longPressRingRef = useRef<HTMLDivElement | null>(null);
+  const onMapLongPressRef = useRef(onMapLongPress);
+  onMapLongPressRef.current = onMapLongPress;
   const hasFittedBoundsRef = useRef<string>('');
   const safeHeading = Number.isFinite(headingGraus) ? headingGraus : 0;
 
@@ -280,6 +291,62 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       }),
     };
 
+    // 2b. Segmento de aproximação final Off-Road (linha tracejada entre a última estrada e o ponto exato no terreno)
+    const rotaAtivaObjLayer = rList.find((r) => r.id === rAtiva);
+    const offRoadGeo: GeoJSON.FeatureCollection = {
+      type: 'FeatureCollection',
+      features: rotaAtivaObjLayer?.aproximacaoOffRoad
+        ? [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'LineString',
+                coordinates: [
+                  [
+                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoEstrada[1],
+                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoEstrada[0],
+                  ],
+                  [
+                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoDestino[1],
+                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoDestino[0],
+                  ],
+                ],
+              },
+            },
+          ]
+        : [],
+    };
+
+    if (!map.getSource('offroad-approach-source')) {
+      map.addSource('offroad-approach-source', { type: 'geojson', data: offRoadGeo });
+      map.addLayer({
+        id: 'offroad-approach-casing',
+        type: 'line',
+        source: 'offroad-approach-source',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#020617',
+          'line-width': 7,
+          'line-opacity': 0.85,
+        },
+      });
+      map.addLayer({
+        id: 'offroad-approach-line',
+        type: 'line',
+        source: 'offroad-approach-source',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#f97316',
+          'line-width': 4,
+          'line-dasharray': [2, 2],
+          'line-opacity': 0.98,
+        },
+      });
+    } else {
+      (map.getSource('offroad-approach-source') as maplibregl.GeoJSONSource).setData(offRoadGeo);
+    }
+
     if (!map.getSource('rotas-source')) {
       map.addSource('rotas-source', { type: 'geojson', data: rotasGeo });
       map.addLayer({
@@ -385,7 +452,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         modoClaro,
         usarOffline,
         nomeArquivo,
-        modo3D
+        modo3D,
+        estiloMapa
       );
 
       const map = new maplibregl.Map({
@@ -411,9 +479,96 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         sincronizarCamadasVetoriais(map);
       });
 
+      // Toque Longo (1 segundo = 1000ms) para marcar ponto exato no mapa (inclusive fora de estrada)
+      // Cancela automaticamente se o dedo arrastar (> 10px) ou se houver pinch-zoom (2+ dedos)
+      const canvasEl = map.getCanvasContainer();
+      let lpTimer: number | null = null;
+      let lpStartX = 0;
+      let lpStartY = 0;
+
+      const limparLongPress = () => {
+        if (lpTimer !== null) {
+          window.clearTimeout(lpTimer);
+          lpTimer = null;
+        }
+        if (longPressRingRef.current) {
+          longPressRingRef.current.style.opacity = '0';
+          longPressRingRef.current.style.transform = 'translate(-50%, -50%) scale(0.6)';
+        }
+      };
+
+      const iniciarLongPress = (clientX: number, clientY: number) => {
+        limparLongPress();
+        const rect = canvasEl.getBoundingClientRect();
+        const relX = clientX - rect.left;
+        const relY = clientY - rect.top;
+        lpStartX = clientX;
+        lpStartY = clientY;
+
+        if (longPressRingRef.current) {
+          longPressRingRef.current.style.left = `${relX}px`;
+          longPressRingRef.current.style.top = `${relY}px`;
+          longPressRingRef.current.style.opacity = '1';
+          longPressRingRef.current.style.transform = 'translate(-50%, -50%) scale(1)';
+        }
+
+        lpTimer = window.setTimeout(() => {
+          lpTimer = null;
+          if (longPressRingRef.current) {
+            longPressRingRef.current.style.opacity = '0';
+          }
+          const lngLat = map.unproject([relX, relY]);
+          if (navigator.vibrate) {
+            try {
+              navigator.vibrate(45);
+            } catch {}
+          }
+          onMapLongPressRef.current?.(lngLat.lat, lngLat.lng);
+        }, 1000);
+      };
+
+      const onTouchStartLP = (ev: TouchEvent) => {
+        if (ev.touches.length !== 1) {
+          limparLongPress();
+          return;
+        }
+        const t = ev.touches[0];
+        iniciarLongPress(t.clientX, t.clientY);
+      };
+
+      const onTouchMoveLP = (ev: TouchEvent) => {
+        if (ev.touches.length !== 1) {
+          limparLongPress();
+          return;
+        }
+        const t = ev.touches[0];
+        if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 10) {
+          limparLongPress();
+        }
+      };
+
+      const onMouseDownLP = (ev: MouseEvent) => {
+        if (ev.button !== 0) return;
+        iniciarLongPress(ev.clientX, ev.clientY);
+      };
+
+      const onMouseMoveLP = (ev: MouseEvent) => {
+        if (lpTimer !== null && Math.hypot(ev.clientX - lpStartX, ev.clientY - lpStartY) > 10) {
+          limparLongPress();
+        }
+      };
+
+      canvasEl.addEventListener('touchstart', onTouchStartLP, { passive: true });
+      canvasEl.addEventListener('touchmove', onTouchMoveLP, { passive: true });
+      canvasEl.addEventListener('touchend', limparLongPress, { passive: true });
+      canvasEl.addEventListener('touchcancel', limparLongPress, { passive: true });
+      canvasEl.addEventListener('mousedown', onMouseDownLP);
+      canvasEl.addEventListener('mousemove', onMouseMoveLP);
+      canvasEl.addEventListener('mouseup', limparLongPress);
+      canvasEl.addEventListener('mouseleave', limparLongPress);
+
       if (onMapClick) {
         map.on('click', (e) => {
-          // Evitar disparo quando o utilizador clicou numa linha de rota ou radar
           const features = map.queryRenderedFeatures(e.point, {
             layers: ['rotas-line', 'radares-circle', 'pontos-negros-circle'].filter((l) =>
               Boolean(map.getLayer(l))
@@ -457,9 +612,9 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     const usarOffline = isPMTilesOfflineAtivo();
     const nomeArquivo = arquivoRegiaoAtual || getNomeArquivoPMTilesAtivo();
     arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
-    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D);
+    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D, estiloMapa);
     map.setStyle(novoEstilo);
-  }, [modoClaro, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
+  }, [modoClaro, estiloMapa, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -573,6 +728,29 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     }
   }, [origem, paragemIntermedia, destino, rotas, rotaAtivaId, seguirMoto]);
 
+  // Marcador tático pulsante para o ponto selecionado via toque longo (1s)
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    if (pendingMarkerRef.current) {
+      pendingMarkerRef.current.remove();
+      pendingMarkerRef.current = null;
+    }
+
+    if (!pontoLongPressPendente) return;
+
+    const el = document.createElement('div');
+    el.style.cssText =
+      'width:34px;height:34px;border-radius:9999px;background:rgba(249,115,22,0.22);border:3px solid #f97316;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(249,115,22,0.85);';
+    el.innerHTML =
+      '<div style="width:10px;height:10px;border-radius:9999px;background:#ffffff;border:2px solid #ea580c;"></div>';
+
+    pendingMarkerRef.current = new maplibregl.Marker({ element: el })
+      .setLngLat([pontoLongPressPendente.lng, pontoLongPressPendente.lat])
+      .addTo(map);
+  }, [pontoLongPressPendente]);
+
   // Atualizar coordenada alvo da mota e criar cursor direcional GPU
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -676,6 +854,25 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   return (
     <div className="relative w-full h-full overflow-hidden bg-slate-950">
       <div ref={mapContainerRef} className="w-full h-full min-h-[220px] z-0" />
+      {/* Indicador visual tático no dedo durante o toque longo de 1 segundo */}
+      <div
+        ref={longPressRingRef}
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: '64px',
+          height: '64px',
+          opacity: 0,
+          transform: 'translate(-50%, -50%) scale(0.6)',
+          transition: 'opacity 140ms ease-out, transform 1000ms cubic-bezier(0.16, 1, 0.3, 1)',
+          pointerEvents: 'none',
+          zIndex: 1200,
+        }}
+        className="rounded-full border-4 border-amber-400 bg-amber-400/20 shadow-[0_0_24px_rgba(251,191,36,0.75)] flex items-center justify-center"
+      >
+        <div className="w-2.5 h-2.5 rounded-full bg-white border-2 border-amber-500" />
+      </div>
     </div>
   );
 };
