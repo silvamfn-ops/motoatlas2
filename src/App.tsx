@@ -53,6 +53,7 @@ import {
   carregarUrlsCatalogoRegioes,
   descarregarRegiaoPMTilesPorUrl,
   EstiloMapaTipo,
+  PerspetivaMapaTipo,
   formatarTamanhoMB,
   guardarUrlsCatalogoRegioes,
   inicializarProtocoloPMTiles,
@@ -233,12 +234,19 @@ export default function App() {
   const [ecraInteiro, setEcraInteiro] = useState<boolean>(false);
   const [estiloMapa, setEstiloMapa] = useState<EstiloMapaTipo>(() => {
     const saved = localStorage.getItem('motoatlas_estilo_mapa');
-    return saved === 'dia' || saved === 'carta_militar' ? saved : 'noite';
+    return saved === 'dia' ? 'dia' : 'noite';
   });
-  const mapaClaro = estiloMapa !== 'noite';
+  const [perspetivaMapa, setPerspetivaMapa] = useState<PerspetivaMapaTipo>(() => {
+    const saved = localStorage.getItem('motoatlas_perspetiva_mapa');
+    if (saved === '2d' || saved === '3d_simples' || saved === 'bird_view' || saved === 'carta_militar') {
+      return saved;
+    }
+    return localStorage.getItem('motoatlas_mapa_3d') === 'false' ? '2d' : '3d_simples';
+  });
+  const mapaClaro = perspetivaMapa === 'carta_militar' || estiloMapa === 'dia';
+  const mapaModo3D = perspetivaMapa === '3d_simples' || perspetivaMapa === 'bird_view';
   const [pontoLongPress, setPontoLongPress] = useState<{ lat: number; lng: number } | null>(null);
   const [nomePontoLongPress, setNomePontoLongPress] = useState<string>('');
-  const [mapaModo3D, setMapaModo3D] = useState<boolean>(() => localStorage.getItem('motoatlas_mapa_3d') !== 'false');
   const [menuMapaAberto, setMenuMapaAberto] = useState<boolean>(false);
   const [regioesOffline, setRegioesOffline] = useState<RegiaoOfflinePMTiles[]>(() =>
     obterRegioesOfflineGuardadas()
@@ -2660,54 +2668,53 @@ export default function App() {
 
     const renderConteudoAplicacao = () => (
       <div className="space-y-3.5">
-        {/* Perspetiva 2D/3D */}
+        {/* 4 Vistas do Mapa de Navegação */}
                 <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2">
                   <label className="text-xs font-extrabold uppercase text-sky-300 block">
-                    Perspetiva do Mapa de Navegação (2D / 3D)
+                    Vista & Câmara do Mapa (4 Modos)
                   </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMapaModo3D(true);
-                        localStorage.setItem('motoatlas_mapa_3d', 'true');
-                      }}
-                      className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
-                        mapaModo3D
-                          ? 'bg-sky-500/20 border-sky-400 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
-                      }`}
-                    >
-                      Mapa 3D (Inclinação + Edifícios)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMapaModo3D(false);
-                        localStorage.setItem('motoatlas_mapa_3d', 'false');
-                      }}
-                      className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
-                        !mapaModo3D
-                          ? 'bg-amber-500/20 border-amber-400 text-white'
-                          : 'bg-slate-950 border-slate-800 text-slate-400'
-                      }`}
-                    >
-                      Mapa 2D (Vista Plana Clássica)
-                    </button>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        { id: '2d', nome: '2D', desc: 'Plana' },
+                        { id: '3d_simples', nome: '3D Simples', desc: 'Rota Limpa' },
+                        { id: 'bird_view', nome: 'Bird View', desc: 'Aérea + 3D' },
+                        { id: 'carta_militar', nome: 'Carta Militar', desc: 'Topográfica' },
+                      ] as const
+                    ).map((v) => (
+                      <button
+                        key={v.id}
+                        type="button"
+                        onClick={() => {
+                          setPerspetivaMapa(v.id);
+                          localStorage.setItem('motoatlas_perspetiva_mapa', v.id);
+                        }}
+                        className={`py-2 px-2 rounded-xl border-2 text-center transition-all ${
+                          perspetivaMapa === v.id
+                            ? v.id === 'carta_militar'
+                              ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                              : 'bg-sky-500/20 border-sky-400 text-white'
+                            : 'bg-slate-950 border-slate-800 text-slate-400'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold leading-tight">{v.nome}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight mt-0.5">{v.desc}</div>
+                      </button>
+                    ))}
                   </div>
                 </div>
 
                 {/* Voz do Intercomunicador & Cor Néon do Ecrã Preto */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-extrabold text-slate-200">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-extrabold text-slate-200 block truncate">
                       Voz do Copiloto / Intercomunicador (PT)
                     </label>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                       <select
                         value={vozPtUri}
                         onChange={(e) => setVozPtUri(e.target.value)}
-                        className="flex-1 rounded-xl px-3 py-2 text-sm bg-slate-950 border border-slate-700 text-white"
+                        className="min-w-0 flex-1 w-full rounded-xl px-2.5 py-2 text-xs sm:text-sm bg-slate-950 border border-slate-700 text-white truncate"
                       >
                         <option value="">Voz Portuguesa Automática</option>
                         {vozesPtDisponiveis.map((v) => (
@@ -2732,11 +2739,11 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-extrabold text-slate-200">
+                  <div className="space-y-1.5 min-w-0">
+                    <label className="text-xs font-extrabold text-slate-200 block truncate">
                       Cor dos Sinais no Ecrã Preto
                     </label>
-                    <div className="grid grid-cols-5 gap-1.5">
+                    <div className="grid grid-cols-5 gap-1">
                       {[
                         { id: 'amarelo_neon', nome: 'Amarelo', hex: '#fde047' },
                         { id: 'verde_neon', nome: 'Verde', hex: '#4ade80' },
@@ -2748,17 +2755,19 @@ export default function App() {
                           key={c.id}
                           type="button"
                           onClick={() => setCorEcraPreto(c.id as any)}
-                          className={`py-2 px-1 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all ${
+                          className={`py-1.5 px-0.5 rounded-xl border-2 flex flex-col items-center justify-center gap-1 min-w-0 transition-all ${
                             corEcraPreto === c.id
-                              ? 'border-white bg-slate-800 scale-105'
+                              ? 'border-white bg-slate-800'
                               : 'border-slate-700 bg-slate-950 opacity-80'
                           }`}
                         >
                           <span
-                            className="w-5 h-5 rounded-full border border-black/40 shadow"
+                            className="w-4 h-4 rounded-full border border-black/40 shadow shrink-0"
                             style={{ backgroundColor: c.hex }}
                           />
-                          <span className="text-[10px] font-extrabold text-slate-200">{c.nome}</span>
+                          <span className="text-[9px] font-extrabold text-slate-200 truncate max-w-full">
+                            {c.nome}
+                          </span>
                         </button>
                       ))}
                     </div>
@@ -3227,7 +3236,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.4.0)
+                Guardar (v2.5.0)
               </button>
             </div>
           </div>
@@ -3351,7 +3360,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.4.0)
+                  Guardar (v2.5.0)
                 </button>
               </div>
             </div>
@@ -4584,7 +4593,7 @@ export default function App() {
               <div className="text-sm font-extrabold text-white">
                 {carregandoRotas
                   ? 'A calcular curvas, radares PT/ES, pontos negros e clima...'
-                  : 'Toca em qualquer ponto do mapa para marcar o destino'}
+                  : 'Toca ou mantém 1s num ponto do mapa para marcar destino (inclusive fora de estrada)'}
               </div>
             </div>
           )}
@@ -4668,10 +4677,12 @@ export default function App() {
             return unicos;
           })()}
           mostrarTransito={alertasTransitoAtivos && Boolean(tomtomKey.trim())}
+          tomtomApiKey={tomtomKey}
           onSelectRota={(id) => setRotaManualId(id)}
-          layoutTrigger={`${soMapaExpandido}-${emNavegacao}-${rotas.length}-${recenterTrigger}`}
+          layoutTrigger={`${soMapaExpandido}-${emNavegacao}-${rotas.length}-${recenterTrigger}-${perspetivaMapa}`}
           modoClaro={mapaClaro}
           estiloMapa={estiloMapa}
+          perspetivaMapa={perspetivaMapa}
           mostrarPontosNegros={alertasPontosNegrosAtivos}
           mostrarRadares={alertasRadaresAtivos}
           seguirMoto={seguirMotoNoMapa}
@@ -4680,6 +4691,12 @@ export default function App() {
           soMapaExpandido={soMapaExpandido}
           modo3D={mapaModo3D}
           pontoLongPressPendente={pontoLongPress}
+          onMapClick={(lat, lng) => {
+            if (!modoConducaoLivre && !destino) {
+              setPontoLongPress({ lat, lng });
+              setNomePontoLongPress(`Ponto no Mapa (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
+            }
+          }}
           onMapLongPress={(lat, lng) => {
             setPontoLongPress({ lat, lng });
             setNomePontoLongPress(`Ponto Carta (${lat.toFixed(4)}, ${lng.toFixed(4)})`);
@@ -4928,21 +4945,80 @@ export default function App() {
                 </span>
               </button>
 
-              {/* Perspetiva 2D vs 3D */}
-              <button
-                type="button"
-                onClick={() => {
-                  const proximo3D = !mapaModo3D;
-                  setMapaModo3D(proximo3D);
-                  localStorage.setItem('motoatlas_mapa_3d', String(proximo3D));
-                }}
-                className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-bold text-xs flex items-center justify-between"
-              >
-                <span>Perspetiva do Mapa</span>
-                <span className={`px-2 py-0.5 rounded font-black text-[11px] ${mapaModo3D ? 'bg-sky-500/30 text-sky-300' : 'bg-amber-500/30 text-amber-300'}`}>
-                  {mapaModo3D ? '3D' : '2D'}
-                </span>
-              </button>
+              {/* 4 Vistas do Mapa: 2D / 3D Simples / Bird View / Carta Militar */}
+              <div className="w-full p-1.5 rounded-xl bg-slate-800 border border-slate-700 space-y-1.5">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-[11px] font-extrabold text-slate-300 flex items-center gap-1.5">
+                    <MapIcon className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Vista do Mapa</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-amber-300">
+                    {perspetivaMapa === 'carta_militar'
+                      ? 'Carta Militar'
+                      : perspetivaMapa === 'bird_view'
+                      ? 'Bird View'
+                      : perspetivaMapa === '3d_simples'
+                      ? '3D Simples'
+                      : '2D'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  {(
+                    [
+                      { id: '2d', label: '2D' },
+                      { id: '3d_simples', label: '3D Simples' },
+                      { id: 'bird_view', label: 'Bird View' },
+                      { id: 'carta_militar', label: 'Carta Militar' },
+                    ] as const
+                  ).map((modo) => (
+                    <button
+                      key={modo.id}
+                      type="button"
+                      onClick={() => {
+                        setPerspetivaMapa(modo.id);
+                        localStorage.setItem('motoatlas_perspetiva_mapa', modo.id);
+                        if (modo.id === 'carta_militar') {
+                          setModoHeadingUp(false);
+                        }
+                      }}
+                      className={`py-1.5 px-1.5 rounded-lg text-[11px] font-extrabold transition-colors ${
+                        perspetivaMapa === modo.id
+                          ? modo.id === 'carta_militar'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-900 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {modo.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Tema Noite / Dia (aplicável a 2D, 3D Simples e Bird View) */}
+              {perspetivaMapa !== 'carta_militar' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const proximo = estiloMapa === 'dia' ? 'noite' : 'dia';
+                    setEstiloMapa(proximo);
+                    localStorage.setItem('motoatlas_estilo_mapa', proximo);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white font-bold text-xs flex items-center justify-between"
+                >
+                  <span className="flex items-center gap-2">
+                    {estiloMapa === 'dia' ? (
+                      <Sun className="w-4 h-4 text-amber-300" />
+                    ) : (
+                      <Moon className="w-4 h-4 text-sky-300" />
+                    )}
+                    <span>Cores do Mapa</span>
+                  </span>
+                  <span className="text-[11px] font-extrabold text-amber-300">
+                    {estiloMapa === 'dia' ? 'Dia' : 'Noite'}
+                  </span>
+                </button>
+              )}
 
               {/* Orientação Bússola */}
               <button
@@ -4961,50 +5037,6 @@ export default function App() {
                   {modoHeadingUp ? 'Marcha' : 'Norte'}
                 </span>
               </button>
-
-              {/* Vista do Mapa: Noite / Dia / Carta Militar */}
-              <div className="w-full p-1.5 rounded-xl bg-slate-800 border border-slate-700 space-y-1.5">
-                <div className="flex items-center justify-between px-1">
-                  <span className="text-[11px] font-extrabold text-slate-300 flex items-center gap-1.5">
-                    <MapIcon className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Vista do Mapa</span>
-                  </span>
-                  <span className="text-[10px] font-bold text-amber-300">
-                    {estiloMapa === 'carta_militar'
-                      ? 'Carta Topográfica'
-                      : estiloMapa === 'dia'
-                      ? 'Dia'
-                      : 'Noite'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1">
-                  {(
-                    [
-                      { id: 'noite', label: 'Noite' },
-                      { id: 'dia', label: 'Dia' },
-                      { id: 'carta_militar', label: 'Carta' },
-                    ] as const
-                  ).map((modo) => (
-                    <button
-                      key={modo.id}
-                      type="button"
-                      onClick={() => {
-                        setEstiloMapa(modo.id);
-                        localStorage.setItem('motoatlas_estilo_mapa', modo.id);
-                      }}
-                      className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-colors ${
-                        estiloMapa === modo.id
-                          ? modo.id === 'carta_militar'
-                            ? 'bg-emerald-500 text-slate-950'
-                            : 'bg-amber-500 text-slate-950'
-                          : 'bg-slate-900 text-slate-300 hover:bg-slate-700'
-                      }`}
-                    >
-                      {modo.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
 
               {/* Radares PT/ES */}
               <button
@@ -5049,7 +5081,7 @@ export default function App() {
                 >
                   <span className="flex items-center gap-2">
                     <AlertOctagon className="w-4 h-4 text-orange-400" />
-                    <span>Trânsito Live</span>
+                    <span>Trânsito nas Vias</span>
                   </span>
                   <span className={`text-[11px] font-extrabold ${alertasTransitoAtivos ? 'text-emerald-400' : 'text-slate-500'}`}>
                     {alertasTransitoAtivos ? 'ON' : 'OFF'}

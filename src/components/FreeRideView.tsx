@@ -7,6 +7,7 @@ import { IncidenteTransito } from '../services/trafficService';
 import {
   construirEstiloVetorialMapLibre,
   EstiloMapaTipo,
+  PerspetivaMapaTipo,
   getNomeArquivoPMTilesAtivo,
   inicializarProtocoloPMTiles,
   isPMTilesOfflineAtivo,
@@ -25,6 +26,7 @@ interface MapViewProps {
   listaRadares?: RadarSINCRO[];
   incidentesTransito?: IncidenteTransito[];
   mostrarTransito?: boolean;
+  tomtomApiKey?: string;
   onSelectRota: (id: string) => void;
   onMapClick?: (lat: number, lng: number) => void;
   onMapLongPress?: (lat: number, lng: number) => void;
@@ -32,6 +34,7 @@ interface MapViewProps {
   layoutTrigger?: any;
   modoClaro?: boolean;
   estiloMapa?: EstiloMapaTipo;
+  perspetivaMapa?: PerspetivaMapaTipo;
   mostrarPontosNegros?: boolean;
   mostrarRadares?: boolean;
   seguirMoto?: boolean;
@@ -82,6 +85,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   listaRadares = [],
   incidentesTransito = [],
   mostrarTransito = true,
+  tomtomApiKey = '',
   onSelectRota,
   onMapClick,
   onMapLongPress,
@@ -89,6 +93,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   layoutTrigger,
   modoClaro = false,
   estiloMapa,
+  perspetivaMapa = '3d_simples',
   mostrarPontosNegros = true,
   mostrarRadares = true,
   seguirMoto = false,
@@ -120,6 +125,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   const modoHeadingUpRef = useRef<boolean>(modoHeadingUp);
   const soMapaExpandidoRef = useRef<boolean>(soMapaExpandido);
   const modo3DRef = useRef<boolean>(modo3D);
+  const perspetivaMapaRef = useRef<PerspetivaMapaTipo>(perspetivaMapa);
 
   // Refs de dados mais recentes para repor camadas após troca de estilo (Dia/Noite ou PMTiles)
   const latestDataRef = useRef({
@@ -128,6 +134,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     listaRadares,
     mostrarRadares,
     mostrarPontosNegros,
+    mostrarTransito,
+    tomtomApiKey,
     onSelectRota,
   });
   latestDataRef.current = {
@@ -136,6 +144,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     listaRadares,
     mostrarRadares,
     mostrarPontosNegros,
+    mostrarTransito,
+    tomtomApiKey,
     onSelectRota,
   };
 
@@ -144,17 +154,38 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   }, [safeHeading]);
 
   useEffect(() => {
+    perspetivaMapaRef.current = perspetivaMapa;
+  }, [perspetivaMapa]);
+
+  useEffect(() => {
     seguirMotoRef.current = seguirMoto;
     const map = mapInstanceRef.current;
     const currPos = renderedPosRef.current || targetPosRef.current;
     if (seguirMoto && map && currPos) {
       const isFullMap = soMapaExpandidoRef.current;
-      const is3D = modo3DRef.current;
-      const targetZoom = isFullMap ? 17.7 : 17.1;
+      const viewMode = perspetivaMapaRef.current;
       const height = map.getContainer().clientHeight || 400;
       const isLandscape = (map.getContainer().clientWidth || 0) > height;
-      const offsetTop = Math.round(height * (isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40));
-      const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
+
+      let targetZoom = isFullMap ? 17.7 : 17.1;
+      let targetPitch = modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
+      let offsetRatio = isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40;
+
+      if (viewMode === '2d') {
+        targetZoom = isFullMap ? 17.0 : 16.5;
+        targetPitch = 0;
+        offsetRatio = isFullMap ? (isLandscape ? 0.14 : 0.24) : 0.18;
+      } else if (viewMode === 'bird_view') {
+        targetZoom = isFullMap ? 16.4 : 15.9;
+        targetPitch = modoHeadingUpRef.current ? (isFullMap ? 44 : 38) : 34;
+        offsetRatio = isFullMap ? (isLandscape ? 0.26 : 0.40) : 0.30;
+      } else if (viewMode === 'carta_militar') {
+        targetZoom = isFullMap ? 15.8 : 15.3;
+        targetPitch = 0;
+        offsetRatio = isFullMap ? (isLandscape ? 0.12 : 0.20) : 0.14;
+      }
+
+      const offsetTop = Math.round(height * offsetRatio);
       map.jumpTo({
         center: [currPos.lng, currPos.lat],
         zoom: targetZoom,
@@ -163,7 +194,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
       });
     }
-  }, [seguirMoto, soMapaExpandido, modoHeadingUp, modo3D]);
+  }, [seguirMoto, soMapaExpandido, modoHeadingUp, modo3D, perspetivaMapa]);
 
   useEffect(() => {
     modoHeadingUpRef.current = modoHeadingUp;
@@ -186,7 +217,46 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       listaRadares: radList,
       mostrarRadares: showRad,
       mostrarPontosNegros: showPn,
+      mostrarTransito: showTraffic,
+      tomtomApiKey: ttKey,
     } = latestDataRef.current;
+
+    // 0. Camada de Trânsito nas Vias com Cores (Verde/Amarelo/Vermelho estilo Google Maps via TomTom Flow Tiles)
+    const chaveTT = (ttKey || '').trim();
+    if (showTraffic && chaveTT) {
+      if (!map.getSource('tomtom-traffic-flow')) {
+        map.addSource('tomtom-traffic-flow', {
+          type: 'raster',
+          tiles: [
+            `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(
+              chaveTT
+            )}&tileSize=256&thickness=10`,
+          ],
+          tileSize: 256,
+          maxzoom: 18,
+        });
+      }
+      if (!map.getLayer('tomtom-traffic-flow-layer')) {
+        const beforeLayerId = map.getLayer('rotas-casing') ? 'rotas-casing' : undefined;
+        map.addLayer(
+          {
+            id: 'tomtom-traffic-flow-layer',
+            type: 'raster',
+            source: 'tomtom-traffic-flow',
+            paint: {
+              'raster-opacity': 0.88,
+              'raster-contrast': 0.12,
+              'raster-saturation': 0.2,
+            },
+          },
+          beforeLayerId
+        );
+      } else {
+        map.setLayoutProperty('tomtom-traffic-flow-layer', 'visibility', 'visible');
+      }
+    } else if (map.getLayer('tomtom-traffic-flow-layer')) {
+      map.setLayoutProperty('tomtom-traffic-flow-layer', 'visibility', 'none');
+    }
 
     // 1. Pontos Negros ANSR (círculo de raio + ponto central)
     const pnPolys: GeoJSON.FeatureCollection = {
@@ -453,7 +523,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         usarOffline,
         nomeArquivo,
         modo3D,
-        estiloMapa
+        estiloMapa,
+        perspetivaMapa
       );
 
       const map = new maplibregl.Map({
@@ -558,14 +629,15 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         }
       };
 
-      canvasEl.addEventListener('touchstart', onTouchStartLP, { passive: true });
-      canvasEl.addEventListener('touchmove', onTouchMoveLP, { passive: true });
-      canvasEl.addEventListener('touchend', limparLongPress, { passive: true });
-      canvasEl.addEventListener('touchcancel', limparLongPress, { passive: true });
-      canvasEl.addEventListener('mousedown', onMouseDownLP);
-      canvasEl.addEventListener('mousemove', onMouseMoveLP);
-      canvasEl.addEventListener('mouseup', limparLongPress);
-      canvasEl.addEventListener('mouseleave', limparLongPress);
+      const rootContainerEl = mapContainerRef.current || canvasEl;
+      rootContainerEl.addEventListener('touchstart', onTouchStartLP, { passive: true, capture: true });
+      rootContainerEl.addEventListener('touchmove', onTouchMoveLP, { passive: true, capture: true });
+      rootContainerEl.addEventListener('touchend', limparLongPress, { passive: true, capture: true });
+      rootContainerEl.addEventListener('touchcancel', limparLongPress, { passive: true, capture: true });
+      rootContainerEl.addEventListener('mousedown', onMouseDownLP, { capture: true });
+      rootContainerEl.addEventListener('mousemove', onMouseMoveLP, { capture: true });
+      rootContainerEl.addEventListener('mouseup', limparLongPress, { capture: true });
+      rootContainerEl.addEventListener('mouseleave', limparLongPress, { capture: true });
 
       if (onMapClick) {
         map.on('click', (e) => {
@@ -612,9 +684,9 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     const usarOffline = isPMTilesOfflineAtivo();
     const nomeArquivo = arquivoRegiaoAtual || getNomeArquivoPMTilesAtivo();
     arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
-    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D, estiloMapa);
+    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D, estiloMapa, perspetivaMapa);
     map.setStyle(novoEstilo);
-  }, [modoClaro, estiloMapa, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
+  }, [modoClaro, estiloMapa, perspetivaMapa, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -623,12 +695,12 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     return () => clearTimeout(timer);
   }, [layoutTrigger, modoHeadingUp]);
 
-  // Sincronizar camadas GeoJSON (rotas, radares, pontos negros)
+  // Sincronizar camadas GeoJSON e trânsito nas vias (rotas, radares, pontos negros, fluxo TomTom)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !mapReadyRef.current) return;
     sincronizarCamadasVetoriais(map);
-  }, [rotas, rotaAtivaId, listaRadares, mostrarRadares, mostrarPontosNegros]);
+  }, [rotas, rotaAtivaId, listaRadares, mostrarRadares, mostrarPontosNegros, mostrarTransito, tomtomApiKey]);
 
   // Marcadores de Incidentes de Trânsito (TomTom)
   useEffect(() => {
@@ -823,16 +895,35 @@ export const FreeRideView: React.FC<MapViewProps> = ({
 
         if (seguirMotoRef.current) {
           const isFullMap = soMapaExpandidoRef.current;
-          const is3D = modo3DRef.current;
-          const minTargetZoom = isFullMap ? 17.7 : 17.1;
-          const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : minTargetZoom;
-          const targetZoom = isFullMap
-            ? Math.max(currentZoom, 17.7)
-            : Math.min(Math.max(currentZoom, 17.1), 17.6);
+          const viewMode = perspetivaMapaRef.current;
           const height = map.getContainer().clientHeight || 400;
           const isLandscape = (map.getContainer().clientWidth || 0) > height;
-      const offsetTop = Math.round(height * (isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40));
-          const targetPitch = !is3D ? 0 : modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
+
+          let minZ = isFullMap ? 17.7 : 17.1;
+          let maxZ = isFullMap ? 18.4 : 17.6;
+          let targetPitch = modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
+          let offsetRatio = isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40;
+
+          if (viewMode === '2d') {
+            minZ = isFullMap ? 16.8 : 16.3;
+            maxZ = 17.6;
+            targetPitch = 0;
+            offsetRatio = isFullMap ? (isLandscape ? 0.14 : 0.24) : 0.18;
+          } else if (viewMode === 'bird_view') {
+            minZ = isFullMap ? 16.2 : 15.7;
+            maxZ = 17.0;
+            targetPitch = modoHeadingUpRef.current ? (isFullMap ? 44 : 38) : 34;
+            offsetRatio = isFullMap ? (isLandscape ? 0.26 : 0.40) : 0.30;
+          } else if (viewMode === 'carta_militar') {
+            minZ = isFullMap ? 15.4 : 15.0;
+            maxZ = 16.5;
+            targetPitch = 0;
+            offsetRatio = isFullMap ? (isLandscape ? 0.12 : 0.20) : 0.14;
+          }
+
+          const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : minZ;
+          const targetZoom = Math.min(Math.max(currentZoom, minZ), maxZ);
+          const offsetTop = Math.round(height * offsetRatio);
 
           map.jumpTo({
             center: [currPos.lng, currPos.lat],

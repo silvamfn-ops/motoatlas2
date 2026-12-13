@@ -439,20 +439,29 @@ export function getNomeArquivoPMTilesAtivo(): string {
  * 2) Tiles vetoriais online gratuitos (OpenFreeMap) quando não há ficheiro local
  */
 export type EstiloMapaTipo = 'noite' | 'dia' | 'carta_militar';
+export type PerspetivaMapaTipo = '2d' | '3d_simples' | 'bird_view' | 'carta_militar';
 
 export function construirEstiloVetorialMapLibre(
   modoClaro: boolean,
   usarPMTilesOffline: boolean,
   nomeArquivoPMTiles: string = 'iberia.pmtiles',
   modo3D: boolean = true,
-  estiloMapa?: EstiloMapaTipo
+  estiloMapa?: EstiloMapaTipo,
+  perspetivaMapa?: PerspetivaMapaTipo
 ): StyleSpecification {
-  const modoEfetivo: EstiloMapaTipo = estiloMapa || (modoClaro ? 'dia' : 'noite');
-  const isCartaMilitar = modoEfetivo === 'carta_militar';
-  const dark = modoEfetivo === 'noite';
+  const modoEfetivo: EstiloMapaTipo =
+    perspetivaMapa === 'carta_militar'
+      ? 'carta_militar'
+      : estiloMapa || (modoClaro ? 'dia' : 'noite');
+  const isCartaMilitar = modoEfetivo === 'carta_militar' || perspetivaMapa === 'carta_militar';
+  const dark = !isCartaMilitar && modoEfetivo === 'noite';
+  const mostrarEdificios3D =
+    !isCartaMilitar && (perspetivaMapa ? perspetivaMapa === 'bird_view' : modo3D);
+  const temRedeOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
 
-  // Online + Carta Militar: OpenTopoMap (curvas de nível, cotas de altitude, trilhos e estradões)
-  if (isCartaMilitar && !usarPMTilesOffline) {
+  // Carta Militar: sempre que houver rede, usa OpenTopoMap pormenorizado (curvas de nível, cotas de altitude, trilhos e linhas de água),
+  // mesmo que existam pacotes .PMTiles offline instalados; sem rede, usa o estilo topográfico offline reforçado.
+  if (isCartaMilitar && (!usarPMTilesOffline || temRedeOnline)) {
     return {
       version: 8,
       name: 'MotoAtlas Carta Topográfica Militar',
@@ -538,7 +547,7 @@ export function construirEstiloVetorialMapLibre(
             'fill-outline-color': dark ? '#38bdf8' : '#0284c7',
           },
         },
-        modo3D
+        mostrarEdificios3D
           ? ({
               id: 'buildings-3d',
               type: 'fill-extrusion',
@@ -776,7 +785,7 @@ export function construirEstiloVetorialMapLibre(
           'line-width': ['interpolate', ['linear'], ['zoom'], 10, 1, 15, 4],
         },
       },
-      modo3D
+      mostrarEdificios3D
         ? ({
             id: 'buildings-3d',
             type: 'fill-extrusion',
