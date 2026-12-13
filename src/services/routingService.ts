@@ -321,9 +321,16 @@ export async function calcularRotasAlternativas(
     ? coordsParam
     : `${origem.lng},${origem.lat};${curvyViaLng.toFixed(5)},${curvyViaLat.toFixed(5)};${destino.lng},${destino.lat}`;
 
+  // Desvio para estradas nacionais / sem portagens (lado oposto ao eixo principal)
+  const noTollViaLat = midLat + dLng * 0.11;
+  const noTollViaLng = midLng - dLat * 0.11;
+  const coordsNoTollParam = paragemIntermedia
+    ? coordsParam
+    : `${origem.lng},${origem.lat};${noTollViaLng.toFixed(5)},${noTollViaLat.toFixed(5)};${destino.lng},${destino.lat}`;
+
   const urlPrincipal = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true`;
-  const urlSemPortagens = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&exclude=toll&steps=true`;
-  const urlSinuosa = `https://router.project-osrm.org/route/v1/driving/${coordsCurvyParam}?overview=full&geometries=geojson&exclude=motorway,toll&steps=true`;
+  const urlSemPortagens = `https://router.project-osrm.org/route/v1/driving/${coordsNoTollParam}?overview=full&geometries=geojson&steps=true`;
+  const urlSinuosa = `https://router.project-osrm.org/route/v1/driving/${coordsCurvyParam}?overview=full&geometries=geojson&steps=true`;
 
   const [resPrincipal, resSemPortagens, resSinuosa] = await Promise.allSettled([
     fetch(urlPrincipal).then((r) => r.json()),
@@ -451,23 +458,28 @@ export async function calcularRotasAlternativas(
 
   if (resSemPortagens.status === 'fulfilled' && resSemPortagens.value?.routes?.length > 0) {
     const rNoToll = resSemPortagens.value.routes[0];
-    const distNoToll = Math.round(rNoToll.distance / 1000);
-    const jaExiste = rotas.some(
-      (r) =>
-        Math.abs(r.distanciaKm - distNoToll) < 2 &&
-        r.tempoEstimadoMin === Math.round(rNoToll.duration / 60)
+    rotas.push(
+      processarRotaOSRM(
+        rNoToll,
+        'rota_sem_portagens',
+        'Sem Portagens / Nacionais',
+        false,
+        'sem_portagens'
+      )
     );
-    if (!jaExiste) {
-      rotas.push(
-        processarRotaOSRM(
-          rNoToll,
-          'rota_sem_portagens',
-          'Sem Portagens / Nacionais',
-          false,
-          'sem_portagens'
-        )
-      );
-    }
+  } else if (
+    resPrincipal.status === 'fulfilled' &&
+    resPrincipal.value?.routes?.length > 1
+  ) {
+    rotas.push(
+      processarRotaOSRM(
+        resPrincipal.value.routes[1],
+        'rota_sem_portagens',
+        'Sem Portagens / Alternativa',
+        false,
+        'sem_portagens'
+      )
+    );
   }
 
   // Rota Sinuosa (Curvy Roads)

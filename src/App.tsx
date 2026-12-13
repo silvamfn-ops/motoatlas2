@@ -3354,7 +3354,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.1)
+                Guardar (v2.5.2)
               </button>
             </div>
           </div>
@@ -3478,7 +3478,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.1)
+                  Guardar (v2.5.2)
                 </button>
               </div>
             </div>
@@ -4686,6 +4686,7 @@ export default function App() {
                 onChangeModo={(m) => {
                   setRotaManualId(null);
                   setModoAtivo(m);
+                  setRecenterTrigger((c) => c + 1);
                 }}
                 decisaoIA={decisaoIA}
                 carregandoIA={carregandoIA}

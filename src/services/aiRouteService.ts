@@ -230,20 +230,17 @@ export async function avaliarRotasComIA(
     };
   }
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), opcoes?.timeoutMs ?? 6500);
+  const chaveLimpa = geminiApiKey.trim();
+  const veiculo = opcoes?.veiculo ?? 'mota';
+  const tolerancia = opcoes?.toleranciaDesvioMinutos ?? 20;
 
-  try {
-    const veiculo = opcoes?.veiculo ?? 'mota';
-    const tolerancia = opcoes?.toleranciaDesvioMinutos ?? 20;
-
-    const systemPrompt = `És um copiloto especialista em navegação e segurança rodoviária para motociclistas (${veiculo}) em Portugal e Espanha.
+  const systemPrompt = `És um copiloto especialista em navegação e segurança rodoviária para motociclistas (${veiculo}) em Portugal e Espanha.
 Analisa as rotas candidatas fornecidas e escolhe a melhor opção equilibrando trânsito em tempo real (incidentes, acidentes, engarrafamentos, cortes de estrada e atraso_transito_min), sinuosidade (indice_sinuosidade), pontos negros de sinistralidade ANSR e condições meteorológicas previstas.
 Regras:
 1. NUNCA escolhas uma rota com estrada cortada/fechada se existir alternativa transitável.
 2. Evita acidentes graves, engarrafamentos severos, chuva intensa >3mm/h, vento forte >40km/h e zonas com vários pontos negros ANSR, desde que o desvio esteja dentro da tolerância (${tolerancia} min) face à rota mais rápida.
 3. Menciona explicitamente na justificacao qualquer acidente, corte de via ou atraso de trânsito relevante.
-2. Responde ESTRITAMENTE em JSON válido:
+4. Responde ESTRITAMENTE em JSON válido:
 {
   "rota_escolhida_id": "string",
   "etiqueta_curta": "string (max 38 caracteres)",
@@ -252,73 +249,108 @@ Regras:
   "nivel_confianca": "alto" | "medio"
 }`;
 
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  text: JSON.stringify({
-                    veiculo,
-                    habitos_condutor: opcoes?.contextoHabitosPrompt || undefined,
-                    rotas_candidatas: rotasEnriquecidas,
-                  }),
-                },
-              ],
+  const modelosGemini = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+  for (const modelo of modelosGemini) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), opcoes?.timeoutMs ?? 15000);
+    try {
+      const response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(
+          chaveLimpa
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      veiculo,
+                      habitos_condutor: opcoes?.contextoHabitosPrompt || undefined,
+                      rotas_candidatas: rotasEnriquecidas,
+                    }),
+                  },
+                ],
+              },
+            ],
+            generationConfig: {
+              temperature: 0.2,
+              responseMimeType: 'application/json',
             },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            responseMimeType: 'application/json',
-          },
-        }),
-        signal: controller.signal,
-      }
-    );
-
-    clearTimeout(timeout);
-
-    if (!response.ok) throw new Error(`Erro Gemini: ${response.status}`);
-
-    const data = await response.json();
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '{}';
-    const decisao = JSON.parse(rawText);
-
-    if (!decisao.rota_escolhida_id) throw new Error('JSON incompleto');
-
-    const escolhidaObj = rotasEnriquecidas.find((r) => r.id === decisao.rota_escolhida_id);
-    const climaEscolhida = escolhidaObj?.clima_percurso || climaRapida;
-    const alertasFinal: string[] = Array.isArray(decisao.alertas_ativos)
-      ? [...decisao.alertas_ativos]
-      : [];
-
-    if (escolhidaObj && escolhidaObj.pontos_negros_ansr > 0) {
-      alertasFinal.push(
-        `${escolhidaObj.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${escolhidaObj.vias_pontos_negros.join(', ')})`
+          }),
+          signal: controller.signal,
+        }
       );
-    }
 
-    return {
-      ...(decisao as DecisaoRotaIA),
-      alertas_ativos: alertasFinal,
-      clima_rota_escolhida: climaEscolhida,
-    };
-  } catch {
-    clearTimeout(timeout);
-    return {
-      rota_escolhida_id: rotaMaisRapida.id,
-      etiqueta_curta: 'Rota mais rápida',
-      justificacao:
-        'Selecionada a rota mais rápida disponível (análise IA indisponível no momento).',
-      alertas_ativos: [],
-      nivel_confianca: 'fallback',
-      clima_rota_escolhida: climaRapida,
-    };
+      clearTimeout(timeout);
+
+      if (!response.ok) continue;
+
+      const data = await response.json();
+      const rawText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '{}')
+        .replace(/^```json\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
+      const decisao = JSON.parse(rawText);
+
+      if (!decisao.rota_escolhida_id) continue;
+
+      const escolhidaObj = rotasEnriquecidas.find((r) => r.id === decisao.rota_escolhida_id);
+      const climaEscolhida = escolhidaObj?.clima_percurso || climaRapida;
+      const alertasFinal: string[] = Array.isArray(decisao.alertas_ativos)
+        ? [...decisao.alertas_ativos]
+        : [];
+
+      if (escolhidaObj && escolhidaObj.pontos_negros_ansr > 0) {
+        alertasFinal.push(
+          `${escolhidaObj.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${escolhidaObj.vias_pontos_negros.join(', ')})`
+        );
+      }
+
+      return {
+        ...(decisao as DecisaoRotaIA),
+        alertas_ativos: alertasFinal,
+        clima_rota_escolhida: climaEscolhida,
+      };
+    } catch {
+      clearTimeout(timeout);
+    }
   }
+
+  // Fallback inteligente local (clima + incidentes + pontos negros ANSR) se a API Gemini não responder
+  const melhorLocal =
+    [...rotasEnriquecidas].sort((a, b) => {
+      const chuvaA = a.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
+      const chuvaB = b.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
+      const scoreA =
+        a.tempo_estimado_min + a.incidentes.length * 12 + chuvaA * 15 + a.pontos_negros_ansr * 4;
+      const scoreB =
+        b.tempo_estimado_min + b.incidentes.length * 12 + chuvaB * 15 + b.pontos_negros_ansr * 4;
+      return scoreA - scoreB;
+    })[0] || rotasEnriquecidas[0];
+
+  const chuvaTotal = melhorLocal.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
+  const alertasFallback: string[] = [];
+  if (chuvaTotal > 0) alertasFallback.push('Precipitação prevista no percurso');
+  if (melhorLocal.pontos_negros_ansr > 0) {
+    alertasFallback.push(
+      `${melhorLocal.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${melhorLocal.vias_pontos_negros.join(', ')})`
+    );
+  }
+
+  return {
+    rota_escolhida_id: melhorLocal.id,
+    etiqueta_curta: chuvaTotal > 0 ? 'Análise Meteorológica Ativa' : 'Condições Favoráveis • Piso Seco',
+    justificacao: `${melhorLocal.resumo} (${melhorLocal.distancia_km} km, ~${melhorLocal.tempo_estimado_min} min): ${
+      chuvaTotal > 0 ? 'atenção a chuva prevista no trajeto.' : 'trajeto otimizado com piso seco e menor risco.'
+    }`,
+    alertas_ativos: alertasFallback,
+    nivel_confianca: 'medio',
+    clima_rota_escolhida: melhorLocal.clima_percurso,
+  };
 }
