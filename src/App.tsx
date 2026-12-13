@@ -1621,7 +1621,7 @@ export default function App() {
     const alertaReserva = autonomiaRestanteKm <= 45;
 
     return (
-      <div className="min-h-screen w-full max-w-full bg-slate-950 text-white p-3 sm:p-4 flex flex-col justify-between overflow-x-hidden overflow-y-auto">
+      <div className="min-h-screen w-full bg-slate-950 text-white p-3 sm:p-4 pb-10 flex flex-col gap-3">
         <header className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-800">
           <div className="flex items-center gap-2.5 min-w-0">
             <MotoBrandLogo marcaId={marcaMotaId} size="sm" />
@@ -2610,7 +2610,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.1.2)
+              Guardar (v2.1.3)
             </button>
           </div>
         </form>
@@ -3248,7 +3248,7 @@ export default function App() {
       className="fixed inset-0 w-screen h-screen bg-slate-950 flex flex-col sm:flex-row overflow-hidden select-none"
     >
       {!soMapaExpandido && (
-        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[54vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col justify-between z-20 overflow-y-auto overscroll-contain">
+        <aside className="w-full sm:w-[48%] md:w-[46%] max-h-[54vh] sm:max-h-full sm:h-full bg-slate-900 border-b-2 sm:border-b-0 sm:border-r-2 border-slate-700 flex flex-col z-20 overflow-y-auto overscroll-contain touch-pan-y">
           <div className="p-2 bg-slate-950/95 border-b border-slate-800 flex items-center justify-between gap-1.5 shrink-0">
             <button
               onClick={() => {
@@ -3439,7 +3439,7 @@ export default function App() {
           })()}
 
           {modoConducaoLivre ? (
-            <div className="p-2.5 flex-1 flex flex-col justify-between gap-2 overflow-y-auto">
+            <div className="p-2.5 flex-1 flex flex-col gap-2.5 overflow-y-auto touch-pan-y">
               {/* Cartão Principal da Estrada Atual + Botão Ecrã Preto */}
               <div
                 className="bg-gradient-to-r from-amber-950/90 to-slate-800 border-2 border-amber-400/60 rounded-2xl p-2.5 space-y-1.5"
@@ -3573,7 +3573,7 @@ export default function App() {
               </div>
             </div>
           ) : emNavegacao && rotaSelecionada ? (
-            <div className="p-2.5 flex-1 flex flex-col justify-between gap-2 overflow-y-auto">
+            <div className="p-2.5 flex-1 flex flex-col gap-2.5 overflow-y-auto touch-pan-y">
               <div
                 className="bg-gradient-to-r from-sky-900/90 to-slate-800 border-2 border-sky-400/60 rounded-2xl p-2.5 space-y-2"
               >

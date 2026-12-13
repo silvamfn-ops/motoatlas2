@@ -458,6 +458,9 @@ export function construirEstiloVetorialMapLibre(
   const textoHalo = dark ? '#020617' : '#ffffff';
 
   if (usarPMTilesOffline) {
+    const roadKind: any = ['coalesce', ['get', 'kind'], ['get', 'pmap:kind'], ['get', 'class']];
+    const landuseKind: any = ['coalesce', ['get', 'kind'], ['get', 'pmap:kind'], ['get', 'class']];
+
     const offlineLayers: LayerSpecification[] = [
         {
           id: 'background',
@@ -469,7 +472,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'fill',
           source: 'protomaps',
           'source-layer': 'landuse',
-          filter: ['in', 'pmap:kind', 'residential', 'urban_area', 'commercial', 'industrial', 'suburb'],
+          filter: ['in', landuseKind, 'residential', 'urban_area', 'commercial', 'industrial', 'suburb', 'neighbourhood'],
           paint: { 'fill-color': dark ? '#0d1526' : '#f1f5f9', 'fill-opacity': 0.7 },
         },
         {
@@ -477,7 +480,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'fill',
           source: 'protomaps',
           'source-layer': 'landuse',
-          filter: ['in', 'pmap:kind', 'park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery'],
+          filter: ['in', landuseKind, 'park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery', 'recreation_ground'],
           paint: { 'fill-color': dark ? '#0b2922' : '#bbf7d0', 'fill-opacity': 0.85 },
         },
         {
@@ -529,7 +532,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'path', 'pedestrian', 'footway', 'cycleway'],
+          filter: ['in', roadKind, 'path', 'pedestrian', 'footway', 'cycleway', 'steps'],
           minzoom: 14,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
@@ -543,11 +546,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service', 'residential', 'unclassified'],
+          filter: ['in', roadKind, 'minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#020617' : '#475569',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.4, 15, 8.6, 18, 18.0],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.6, 15, 9.0, 18, 18.5],
           },
         },
         {
@@ -555,11 +558,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'minor_road', 'other', 'service', 'residential', 'unclassified'],
+          filter: ['in', roadKind, 'minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#64748b' : '#ffffff',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.5, 15, 6.2, 18, 14.0],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 6.6, 18, 14.5],
           },
         },
         {
@@ -567,11 +570,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'medium_road', 'major_road'],
+          filter: ['in', roadKind, 'medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#020617' : '#78350f',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.0, 13, 9.6, 17, 19.5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.2, 13, 10.0, 17, 20.0],
           },
         },
         {
@@ -579,16 +582,16 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', 'pmap:kind', 'medium_road', 'major_road'],
+          filter: ['in', roadKind, 'medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': [
               'case',
-              ['==', ['get', 'pmap:kind'], 'major_road'],
-              dark ? '#f59e0b' : '#f59e0b',
+              ['in', roadKind, 'major_road', 'primary', 'trunk'],
+              '#f59e0b',
               dark ? '#94a3b8' : '#fef08a',
             ],
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.0, 13, 7.2, 17, 15.5],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.2, 13, 7.6, 17, 16.0],
           },
         },
         {
@@ -596,11 +599,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['==', 'pmap:kind', 'highway'],
+          filter: ['in', roadKind, 'highway', 'motorway'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#e0f2fe' : '#0c4a6e',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.4, 12, 10.4, 16, 21.0],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.6, 12, 10.8, 16, 21.5],
           },
         },
         {
@@ -608,11 +611,11 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['==', 'pmap:kind', 'highway'],
+          filter: ['in', roadKind, 'highway', 'motorway'],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#0ea5e9' : '#0284c7',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.2, 12, 7.8, 16, 17.0],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 12, 8.2, 16, 17.5],
           },
         },
         {

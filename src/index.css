@@ -87,16 +87,20 @@ select option {
 }
 
 html,
-body,
-#root {
+body {
+  height: auto;
   min-height: 100%;
   width: 100%;
   margin: 0;
   padding: 0;
-  overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   background-color: #020617;
+}
+
+#root {
+  min-height: 100%;
+  width: 100%;
 }
 
 .safe-top-hud {
