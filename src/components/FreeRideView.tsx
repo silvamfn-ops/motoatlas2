@@ -209,7 +209,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
   }, [modo3D]);
 
   const sincronizarCamadasVetoriais = (map: maplibregl.Map) => {
-    if (!map.isStyleLoaded()) return;
+    if (!map.getStyle()) return;
+    try {
 
     const {
       rotas: rList,
@@ -502,6 +503,9 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     } else {
       (map.getSource('radares-source') as maplibregl.GeoJSONSource).setData(radaresGeo);
     }
+    } catch {
+      // Estilo ainda a inicializar; styledata/idle voltará a sincronizar automaticamente
+    }
   };
 
   // Inicialização do mapa vetorial MapLibre GL + protocolo PMTiles
@@ -548,6 +552,18 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       map.on('style.load', () => {
         mapReadyRef.current = true;
         sincronizarCamadasVetoriais(map);
+      });
+
+      map.on('styledata', () => {
+        if (mapReadyRef.current) {
+          sincronizarCamadasVetoriais(map);
+        }
+      });
+
+      map.on('idle', () => {
+        if (mapReadyRef.current) {
+          sincronizarCamadasVetoriais(map);
+        }
       });
 
       // Toque Longo (1 segundo = 1000ms) para marcar ponto exato no mapa (inclusive fora de estrada)
@@ -686,6 +702,13 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
     const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D, estiloMapa, perspetivaMapa);
     map.setStyle(novoEstilo);
+    map.once('styledata', () => {
+      sincronizarCamadasVetoriais(map);
+    });
+    const reSyncTimer = window.setTimeout(() => {
+      sincronizarCamadasVetoriais(map);
+    }, 180);
+    return () => window.clearTimeout(reSyncTimer);
   }, [modoClaro, estiloMapa, perspetivaMapa, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
 
   useEffect(() => {

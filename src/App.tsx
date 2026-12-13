@@ -1187,6 +1187,100 @@ export default function App() {
     });
   };
 
+  const [estadoBackupMsg, setEstadoBackupMsg] = useState<string>('');
+  const inputRestauroBackupRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportarCopiaSeguranca = () => {
+    try {
+      const dadosLocalStorage: Record<string, string> = {};
+      for (let i = 0; i < localStorage.length; i++) {
+        const chave = localStorage.key(i);
+        if (chave) {
+          const valor = localStorage.getItem(chave);
+          if (valor !== null) {
+            dadosLocalStorage[chave] = valor;
+          }
+        }
+      }
+
+      const pacoteBackup = {
+        app: 'MotoAtlas Solo',
+        versao: '2.5.1',
+        exportadoEm: new Date().toISOString(),
+        totalChaves: Object.keys(dadosLocalStorage).length,
+        dados: dadosLocalStorage,
+      };
+
+      const conteudoJson = JSON.stringify(pacoteBackup, null, 2);
+      const blob = new Blob([conteudoJson], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const dataStr = new Date().toISOString().slice(0, 10);
+      const nomeFicheiro = `motoatlas-solo-backup-${dataStr}.json`;
+
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = nomeFicheiro;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+
+      setEstadoBackupMsg(
+        `Cópia de segurança gerada (${Object.keys(dadosLocalStorage).length} registos guardados).`
+      );
+    } catch {
+      setEstadoBackupMsg('Não foi possível exportar a cópia de segurança neste navegador.');
+    }
+  };
+
+  const handleImportarCopiaSeguranca = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || '{}'));
+        const mapaDados =
+          parsed && typeof parsed.dados === 'object' && parsed.dados !== null
+            ? parsed.dados
+            : parsed && typeof parsed === 'object'
+            ? parsed
+            : null;
+
+        if (!mapaDados || Object.keys(mapaDados).length === 0) {
+          setEstadoBackupMsg('Ficheiro inválido ou vazio. Seleciona um backup .json da MotoAtlas Solo.');
+          return;
+        }
+
+        const chavesValidadas = Object.entries(mapaDados).filter(
+          ([k, v]) => typeof k === 'string' && typeof v === 'string'
+        );
+
+        if (chavesValidadas.length === 0) {
+          setEstadoBackupMsg('O ficheiro não contém dados compatíveis com a MotoAtlas Solo.');
+          return;
+        }
+
+        localStorage.clear();
+        for (const [k, v] of chavesValidadas) {
+          localStorage.setItem(k, v as string);
+        }
+
+        setEstadoBackupMsg(
+          `Restauro concluído (${chavesValidadas.length} registos aplicados). A reiniciar a aplicação...`
+        );
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 900);
+      } catch {
+        setEstadoBackupMsg('Erro ao ler o ficheiro JSON de cópia de segurança.');
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
   const handleReiniciarAplicacaoTotal = async () => {
     try {
       // Limpar todas as chaves do localStorage e sessionStorage
@@ -2069,28 +2163,7 @@ export default function App() {
           {/* COLUNA DIREITA (Alertas Rápidos, Trilhos GPX/KMZ e Diário de Bordo) */}
           <div className="landscape:col-span-5 md:col-span-5 space-y-3 landscape:space-y-2">
             {/* Controlos Rápidos de Condução */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 landscape:p-2.5 space-y-2.5 landscape:space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
-                  Margem Excesso Radar
-                </label>
-                <select
-                  value={excessoVelocidade}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setExcessoVelocidade(val);
-                    localStorage.setItem('excesso_velocidade_kmh', String(val));
-                  }}
-                  className="rounded-xl px-3 py-1.5 text-sm font-extrabold min-w-[105px]"
-                >
-                  <option value={0}>0 km/h</option>
-                  <option value={5}>+5 km/h</option>
-                  <option value={10}>+10 km/h</option>
-                  <option value={15}>+15 km/h</option>
-                  <option value={20}>+20 km/h</option>
-                </select>
-              </div>
-
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 landscape:p-2.5">
               <div className="grid grid-cols-4 gap-1.5">
                 <button
                   onClick={() => setIaAtiva(!iaAtiva)}
@@ -2806,6 +2879,51 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Cópia de Segurança Integral (Exportar / Restaurar) */}
+                <div className="bg-sky-950/35 border border-sky-500/40 rounded-xl p-3 space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
+                        <Download className="w-4 h-4 shrink-0" />
+                        <span>Cópia de Segurança Integral (Backup)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Exporta ou restaura num único ficheiro <span className="font-mono text-sky-200">.json</span> toda a tua MotoAtlas: mota, odómetros, atalhos, trilhos GPX/KMZ, diário de bordo, radares pessoais, chaves API e definições.
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleExportarCopiaSeguranca}
+                        className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Guardar Cópia</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => inputRestauroBackupRef.current?.click()}
+                        className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-sky-400/50 text-sky-200 font-extrabold text-xs flex items-center gap-1.5"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Restaurar...</span>
+                      </button>
+                      <input
+                        ref={inputRestauroBackupRef}
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={handleImportarCopiaSeguranca}
+                        className="hidden"
+                      />
+                    </div>
+                  </div>
+                  {estadoBackupMsg && (
+                    <div className="text-[11px] font-bold text-emerald-300 bg-slate-950/80 border border-emerald-500/40 rounded-lg px-2.5 py-1.5">
+                      {estadoBackupMsg}
+                    </div>
+                  )}
+                </div>
+
                 {/* Zona Segura de Reinicialização Total da Aplicação */}
                 <div className="bg-rose-950/35 border border-rose-500/40 rounded-xl p-3 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -3236,7 +3354,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.0)
+                Guardar (v2.5.1)
               </button>
             </div>
           </div>
@@ -3360,7 +3478,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.0)
+                  Guardar (v2.5.1)
                 </button>
               </div>
             </div>
