@@ -39,6 +39,10 @@ import {
   Radio,
   Wrench,
   Sparkles,
+  Lock,
+  Unlock,
+  Smartphone,
+  Route,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import { FreeRideView } from './components/FreeRideView';
@@ -179,6 +183,13 @@ export default function App() {
   const [kmDesdeLubrificacao, setKmDesdeLubrificacao] = useState<number>(() =>
     Number(localStorage.getItem('motoatlas_km_corrente') || 0)
   );
+  const [kmTotaisApp, setKmTotaisApp] = useState<number>(() =>
+    Number(localStorage.getItem('motoatlas_km_totais_app') || 0)
+  );
+  const [orientacaoFixa, setOrientacaoFixa] = useState<'auto' | 'portrait' | 'landscape'>(() => {
+    const saved = localStorage.getItem('motoatlas_orientacao_fixa');
+    return saved === 'portrait' || saved === 'landscape' ? saved : 'auto';
+  });
 
   const [iaAtiva, setIaAtiva] = useState<boolean>(true);
   const [vozAtiva, setVozAtiva] = useState<boolean>(true);
@@ -397,6 +408,36 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('motoatlas_km_corrente', String(kmDesdeLubrificacao));
   }, [kmDesdeLubrificacao]);
+
+  useEffect(() => {
+    localStorage.setItem('motoatlas_km_totais_app', String(kmTotaisApp));
+  }, [kmTotaisApp]);
+
+  useEffect(() => {
+    localStorage.setItem('motoatlas_orientacao_fixa', orientacaoFixa);
+    const aplicarBloqueioOrientacao = async () => {
+      const orientation = (screen as any)?.orientation;
+      if (orientacaoFixa === 'auto') {
+        document.documentElement.removeAttribute('data-forced-orientation');
+        if (orientation && orientation.unlock) {
+          try {
+            orientation.unlock();
+          } catch {}
+        }
+        return;
+      }
+
+      document.documentElement.setAttribute('data-forced-orientation', orientacaoFixa);
+      if (orientation && orientation.lock) {
+        try {
+          await orientation.lock(orientacaoFixa);
+        } catch {
+          // Em iOS Safari / WebView sem suporte nativo a orientation.lock, o atributo data-forced-orientation força a rotação via CSS
+        }
+      }
+    };
+    aplicarBloqueioOrientacao();
+  }, [orientacaoFixa]);
 
   useEffect(() => {
     const atualizarVozes = () => {
@@ -945,6 +986,7 @@ export default function App() {
             const deltaKm = deltaM / 1000;
             setKmDesdeAbastecimento((prev) => Number((prev + deltaKm).toFixed(2)));
             setKmDesdeLubrificacao((prev) => Number((prev + deltaKm).toFixed(2)));
+            setKmTotaisApp((prev) => Number((prev + deltaKm).toFixed(2)));
             if (modoConducaoLivre) {
               setKmSessaoLivre((prev) => Number((prev + deltaKm).toFixed(2)));
             }
@@ -1097,6 +1139,14 @@ export default function App() {
       }
     }
     await concluirEncerramentoApp();
+  };
+
+  const ciclarOrientacaoFixa = () => {
+    setOrientacaoFixa((prev) => {
+      if (prev === 'auto') return 'landscape';
+      if (prev === 'landscape') return 'portrait';
+      return 'auto';
+    });
   };
 
   const alternarModoMotaLandscape = async () => {
@@ -1648,6 +1698,34 @@ export default function App() {
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
+              onClick={ciclarOrientacaoFixa}
+              className={`h-10 landscape:h-9 px-2.5 sm:px-3 rounded-xl border font-extrabold text-xs flex items-center gap-1.5 transition-colors ${
+                orientacaoFixa === 'auto'
+                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'
+                  : 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400 text-sky-300'
+              }`}
+              title="Fixar orientação do ecrã (Auto → Horizontal → Vertical) e memorizar preferência"
+            >
+              {orientacaoFixa === 'auto' ? (
+                <Unlock className="w-3.5 h-3.5 text-slate-400" />
+              ) : (
+                <Lock className="w-3.5 h-3.5 text-sky-300" />
+              )}
+              <Smartphone
+                className={`w-3.5 h-3.5 transition-transform ${
+                  orientacaoFixa === 'landscape' ? 'rotate-90' : ''
+                }`}
+              />
+              <span>
+                {orientacaoFixa === 'auto'
+                  ? 'Auto'
+                  : orientacaoFixa === 'landscape'
+                  ? 'Horiz.'
+                  : 'Vert.'}
+              </span>
+            </button>
+
+            <button
               onClick={alternarModoMotaLandscape}
               className="h-10 landscape:h-9 px-2.5 sm:px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-xs flex items-center gap-1"
               title="Travar em Ecrã Inteiro Horizontal"
@@ -1836,8 +1914,8 @@ export default function App() {
               )}
             </section>
 
-            {/* Painel Rápido de Autonomia e Manutenção da Mota */}
-            <div className="grid grid-cols-2 gap-2.5 landscape:gap-2">
+            {/* Painel Rápido de Autonomia, Manutenção e Odómetro Total da App */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 landscape:grid-cols-3 gap-2.5 landscape:gap-2">
               <div
                 className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
                   alertaReserva
@@ -1884,6 +1962,23 @@ export default function App() {
                 >
                   Lubrifiquei
                 </button>
+              </div>
+
+              <div className="rounded-2xl p-3 landscape:p-2.5 border bg-slate-900/90 border-slate-800 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-[10px] font-extrabold uppercase text-emerald-400 flex items-center gap-1">
+                    <Route className="w-3.5 h-3.5" />
+                    <span>Total Viagens</span>
+                  </div>
+                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
+                    {kmTotaisApp >= 100
+                      ? `${Math.round(kmTotaisApp)} km`
+                      : `${kmTotaisApp.toFixed(1)} km`}
+                  </div>
+                </div>
+                <span className="text-[10px] font-bold text-slate-400 bg-slate-800/90 border border-slate-700 px-2 py-1 rounded-lg shrink-0">
+                  Odómetro
+                </span>
               </div>
             </div>
           </div>
@@ -2669,7 +2764,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.2.1)
+              Guardar (v2.2.2)
             </button>
           </div>
         </form>

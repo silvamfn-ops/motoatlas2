@@ -110,3 +110,32 @@ body {
 .safe-bottom-hud {
   padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0.375rem));
 }
+
+/* Bloqueio visual de orientação para dispositivos iOS/WebView que ignoram screen.orientation.lock() */
+@media screen and (orientation: portrait) {
+  html[data-forced-orientation="landscape"] body {
+    position: fixed;
+    top: 0;
+    left: 100vw;
+    width: 100vh;
+    height: 100vw;
+    transform: rotate(90deg);
+    transform-origin: top left;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+}
+
+@media screen and (orientation: landscape) {
+  html[data-forced-orientation="portrait"] body {
+    position: fixed;
+    top: 100vh;
+    left: 0;
+    width: 100vh;
+    height: 100vw;
+    transform: rotate(-90deg);
+    transform-origin: top left;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+}
