@@ -472,7 +472,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'fill',
           source: 'protomaps',
           'source-layer': 'landuse',
-          filter: ['in', landuseKind, 'residential', 'urban_area', 'commercial', 'industrial', 'suburb', 'neighbourhood'],
+          filter: ['match', landuseKind, ['residential', 'urban_area', 'commercial', 'industrial', 'suburb', 'neighbourhood'], true, false],
           paint: { 'fill-color': dark ? '#0d1526' : '#f1f5f9', 'fill-opacity': 0.7 },
         },
         {
@@ -480,7 +480,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'fill',
           source: 'protomaps',
           'source-layer': 'landuse',
-          filter: ['in', landuseKind, 'park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery', 'recreation_ground'],
+          filter: ['match', landuseKind, ['park', 'forest', 'nature_reserve', 'wood', 'grass', 'cemetery', 'recreation_ground'], true, false],
           paint: { 'fill-color': dark ? '#0b2922' : '#bbf7d0', 'fill-opacity': 0.85 },
         },
         {
@@ -532,7 +532,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'path', 'pedestrian', 'footway', 'cycleway', 'steps'],
+          filter: ['match', roadKind, ['path', 'pedestrian', 'footway', 'cycleway', 'steps'], true, false],
           minzoom: 14,
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
@@ -542,11 +542,23 @@ export function construirEstiloVetorialMapLibre(
           },
         },
         {
+          id: 'roads-fallback-all',
+          type: 'line',
+          source: 'protomaps',
+          'source-layer': 'roads',
+          minzoom: 12,
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': dark ? '#334155' : '#cbd5e1',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.0, 16, 4.0],
+          },
+        },
+        {
           id: 'roads-minor-casing',
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'],
+          filter: ['match', roadKind, ['minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#020617' : '#475569',
@@ -558,7 +570,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'],
+          filter: ['match', roadKind, ['minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#64748b' : '#ffffff',
@@ -570,7 +582,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'],
+          filter: ['match', roadKind, ['medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#020617' : '#78350f',
@@ -582,7 +594,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'],
+          filter: ['match', roadKind, ['medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': [
@@ -599,7 +611,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'highway', 'motorway'],
+          filter: ['match', roadKind, ['highway', 'motorway'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#e0f2fe' : '#0c4a6e',
@@ -611,7 +623,7 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
-          filter: ['in', roadKind, 'highway', 'motorway'],
+          filter: ['match', roadKind, ['highway', 'motorway'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
             'line-color': dark ? '#0ea5e9' : '#0284c7',
