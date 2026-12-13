@@ -1,9 +1,7 @@
-const CACHE_STATIC = 'motoatlas-static-v259';
-const CACHE_TILES = 'motoatlas-osm-tiles-v259';
+const CACHE_STATIC = 'motoatlas-static-v260';
+const CACHE_TILES = 'motoatlas-osm-tiles-v260';
 
 const CORE_ASSETS = [
-  './',
-  './index.html',
   './manifest.json',
   './favicon.png',
   './apple-touch-icon.png',
@@ -51,18 +49,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Network-first com fallback para cache na app
+  // Navegação HTML (index.html): sempre rede primeiro e nunca servir HTML obsoleto com hashes antigos
+  if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
+    event.respondWith(
+      fetch(event.request, { cache: 'no-store' })
+        .catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
+
+  // Assets da app: rede primeiro, sem devolver HTML 404 como se fosse JS/CSS
   if (event.request.method === 'GET' && url.origin === self.location.origin) {
     event.respondWith(
       fetch(event.request)
         .then((res) => {
-          if (res && res.ok) {
+          const contentType = res.headers.get('content-type') || '';
+          const isAsset = url.pathname.includes('/assets/');
+          if (res && res.ok && (!isAsset || !contentType.includes('text/html'))) {
             const copy = res.clone();
             caches.open(CACHE_STATIC).then((cache) => cache.put(event.request, copy));
           }
           return res;
         })
-        .catch(() => caches.match(event.request).then((r) => r || caches.match('./index.html')))
+        .catch(() => caches.match(event.request))
     );
   }
 });
