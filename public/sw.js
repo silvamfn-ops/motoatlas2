@@ -1,5 +1,5 @@
-const CACHE_STATIC = 'motoatlas-static-v220';
-const CACHE_TILES = 'motoatlas-osm-tiles-v220';
+const CACHE_STATIC = 'motoatlas-static-v221';
+const CACHE_TILES = 'motoatlas-osm-tiles-v221';
 
 const CORE_ASSETS = [
   './',

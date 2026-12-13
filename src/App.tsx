@@ -1624,13 +1624,13 @@ export default function App() {
     const alertaReserva = autonomiaRestanteKm <= 45;
 
     return (
-      <div className="min-h-screen w-full bg-slate-950 text-white p-3 sm:p-4 pb-10 flex flex-col gap-3">
-        <header className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+      <div className="min-h-screen w-full bg-slate-950 text-white p-3 sm:p-4 landscape:py-2 landscape:px-3 pb-10 landscape:pb-3 flex flex-col gap-3 landscape:gap-2">
+        <header className="flex flex-wrap items-center justify-between gap-2 pb-2.5 landscape:pb-1.5 border-b border-slate-800/90">
           <div className="flex items-center gap-2.5 min-w-0">
             <MotoBrandLogo marcaId={marcaMotaId} size="sm" />
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <h1 className="text-base sm:text-xl font-extrabold tracking-tight text-white truncate">
+                <h1 className="text-base sm:text-xl landscape:text-base font-extrabold tracking-tight text-white truncate">
                   MotoAtlas{' '}
                   <span style={{ color: marcaAtivaObj.corPrimaria }}>
                     {marcaMotaId === 'motoatlas' ? 'Premium' : marcaAtivaObj.nome}
@@ -1640,7 +1640,7 @@ export default function App() {
                   ● GPS {precisaoGpsMetros ? `±${precisaoGpsMetros}m` : 'Ativo'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 hidden sm:block">
+              <p className="text-xs text-slate-400 hidden sm:block landscape:hidden">
                 Curvy Roads • Radares PT/ES • Heading-Up • Telemetria GPX • Offline SW
               </p>
             </div>
@@ -1649,7 +1649,7 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={alternarModoMotaLandscape}
-              className="h-10 px-2.5 sm:px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-xs flex items-center gap-1"
+              className="h-10 landscape:h-9 px-2.5 sm:px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-xs flex items-center gap-1"
               title="Travar em Ecrã Inteiro Horizontal"
             >
               {ecraInteiro ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
@@ -1658,7 +1658,7 @@ export default function App() {
 
             <button
               onClick={() => setEcraAtivo('definicoes')}
-              className="h-10 px-2.5 sm:px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5"
+              className="h-10 landscape:h-9 px-2.5 sm:px-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-xs sm:text-sm flex items-center gap-1.5"
               title="Configuração da Mota e Mapas Offline"
             >
               <Settings className="w-4 h-4 text-amber-400" />
@@ -1667,7 +1667,7 @@ export default function App() {
 
             <button
               onClick={handleEncerrarApp}
-              className="h-10 px-3 sm:px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1 shadow-lg active:scale-95 transition-transform"
+              className="h-10 landscape:h-9 px-3 sm:px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs sm:text-sm flex items-center gap-1 shadow-lg active:scale-95 transition-transform"
             >
               <Power className="w-4 h-4" />
               <span>Encerrar</span>
@@ -1675,170 +1675,171 @@ export default function App() {
           </div>
         </header>
 
-        {/* Barra Principal Estilo Navegador Automóvel: Pesquisa "Para onde vamos?" + Botão Compacto "Ride Free" */}
-        <section className="bg-slate-900/95 border border-slate-800 rounded-3xl p-3 sm:p-3.5 shadow-2xl space-y-2.5">
-          <div className="flex items-stretch gap-2">
-            {/* Caixa de Pesquisa Limpa estilo Waze */}
-            <button
-              type="button"
-              onClick={() => {
-                setModoConducaoLivre(false);
-                setSugestoesPesquisa([]);
-                setQueryPesquisa('');
-                setEcraAtivo('pesquisa_ab');
-              }}
-              className="flex-1 min-w-0 h-14 px-3.5 rounded-2xl bg-slate-800/95 hover:bg-slate-800 border border-slate-700 hover:border-sky-400/70 flex items-center gap-3 text-left shadow-inner transition-all active:scale-[0.99]"
-            >
-              <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
-                <Search className="w-4 h-4 text-sky-300" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-sm sm:text-base font-extrabold text-white truncate">
-                  Para onde vamos?
-                </div>
-                <div className="text-[11px] font-medium text-slate-400 truncate">
-                  Pesquisar destino, serra ou marcar no mapa
-                </div>
-              </div>
-            </button>
-
-            {/* Botão Compacto "Ride Free" com Ilustração de Mota */}
-            <button
-              type="button"
-              onClick={iniciarConducaoLivre}
-              title="Condução Livre sem destino (Ride Free)"
-              className="h-14 px-3.5 sm:px-4 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black flex items-center gap-2.5 shadow-lg border border-amber-300/70 shrink-0 active:scale-95 transition-transform"
-            >
-              <svg
-                viewBox="0 0 64 40"
-                className="w-8 h-6 shrink-0 text-slate-950"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="3.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="13" cy="29" r="7.5" />
-                <circle cx="51" cy="29" r="7.5" />
-                <path d="M13 29l11-12h13l6 12" />
-                <path d="M24 17l-4-6h-6" />
-                <path d="M37 17l5-8h6" />
-                <path d="M26 24h11" />
-              </svg>
-              <div className="text-left leading-none">
-                <div className="text-xs sm:text-sm font-black tracking-tight uppercase">
-                  Ride Free
-                </div>
-                <div className="text-[9px] font-extrabold opacity-80 mt-0.5 hidden sm:block">
-                  Sem destino
-                </div>
-              </div>
-            </button>
-          </div>
-
-          {/* Faixa Horizontal de Atalhos Rápidos (Casa, Trabalho, Favoritos) estilo 3ª/4ª imagem */}
-          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
-            {locaisSalvos.map((local, idx) => {
-              const nomeLower = local.nome.toLowerCase();
-              const isCasa = nomeLower.includes('casa') || nomeLower.includes('parque') || nomeLower.includes('rinchoa');
-              const isTrabalho = nomeLower.includes('trabalho') || nomeLower.includes('carmo') || nomeLower.includes('comando');
-              return (
-                <div
-                  key={idx}
-                  className="flex items-center bg-slate-800/90 hover:bg-slate-800 border border-slate-700/90 rounded-2xl shrink-0 overflow-hidden"
+        {/* Layout Inteligente: 1 Coluna em Vertical (Portrait) e 2 Colunas Equilibradas em Horizontal (Landscape) */}
+        <main className="grid grid-cols-1 landscape:grid-cols-12 md:grid-cols-12 gap-3 landscape:gap-2.5 items-start">
+          {/* COLUNA ESQUERDA (Navegação Principal, Atalhos Rápidos e Telemetria da Mota) */}
+          <div className="landscape:col-span-7 md:col-span-7 space-y-3 landscape:space-y-2">
+            {/* Barra Principal Estilo Navegador Automóvel: Pesquisa "Para onde vamos?" + Botão Compacto "Ride Free" */}
+            <section className="bg-slate-900/95 border border-slate-800 rounded-3xl p-3 sm:p-3.5 landscape:p-2.5 shadow-2xl space-y-2.5 landscape:space-y-2">
+              <div className="flex items-stretch gap-2">
+                {/* Caixa de Pesquisa Limpa estilo Waze */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModoConducaoLivre(false);
+                    setSugestoesPesquisa([]);
+                    setQueryPesquisa('');
+                    setEcraAtivo('pesquisa_ab');
+                  }}
+                  className="flex-1 min-w-0 h-14 landscape:h-12 px-3.5 landscape:px-3 rounded-2xl bg-slate-800/95 hover:bg-slate-800 border border-slate-700 hover:border-sky-400/70 flex items-center gap-3 landscape:gap-2.5 text-left shadow-inner transition-all active:scale-[0.99]"
                 >
-                  <button
-                    type="button"
-                    onClick={() => iniciarTrajetoParaDestino(local)}
-                    className="px-3 py-2 flex items-center gap-2 text-left min-w-0 max-w-[185px]"
+                  <div className="w-9 h-9 landscape:w-8 landscape:h-8 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center shrink-0">
+                    <Search className="w-4 h-4 text-sky-300" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm sm:text-base landscape:text-sm font-extrabold text-white truncate">
+                      Para onde vamos?
+                    </div>
+                    <div className="text-[11px] landscape:text-[10px] font-medium text-slate-400 truncate">
+                      Pesquisar destino, serra ou marcar no mapa
+                    </div>
+                  </div>
+                </button>
+
+                {/* Botão Compacto "Ride Free" com Ilustração de Mota */}
+                <button
+                  type="button"
+                  onClick={iniciarConducaoLivre}
+                  title="Condução Livre sem destino (Ride Free)"
+                  className="h-14 landscape:h-12 px-3.5 sm:px-4 landscape:px-3 rounded-2xl bg-gradient-to-br from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-black flex items-center gap-2.5 landscape:gap-2 shadow-lg border border-amber-300/70 shrink-0 active:scale-95 transition-transform"
+                >
+                  <svg
+                    viewBox="0 0 64 40"
+                    className="w-8 h-6 landscape:w-7 landscape:h-5 shrink-0 text-slate-950"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
                   >
+                    <circle cx="13" cy="29" r="7.5" />
+                    <circle cx="51" cy="29" r="7.5" />
+                    <path d="M13 29l11-12h13l6 12" />
+                    <path d="M24 17l-4-6h-6" />
+                    <path d="M37 17l5-8h6" />
+                    <path d="M26 24h11" />
+                  </svg>
+                  <div className="text-left leading-none">
+                    <div className="text-xs sm:text-sm landscape:text-xs font-black tracking-tight uppercase">
+                      Ride Free
+                    </div>
+                    <div className="text-[9px] font-extrabold opacity-80 mt-0.5 hidden sm:block landscape:hidden">
+                      Sem destino
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              {/* Faixa Horizontal de Atalhos Rápidos (Casa, Trabalho, Favoritos) */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pt-0.5">
+                {locaisSalvos.map((local, idx) => {
+                  const nomeLower = local.nome.toLowerCase();
+                  const isCasa = nomeLower.includes('casa') || nomeLower.includes('parque') || nomeLower.includes('rinchoa');
+                  const isTrabalho = nomeLower.includes('trabalho') || nomeLower.includes('carmo') || nomeLower.includes('comando');
+                  return (
                     <div
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
-                        isCasa
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : isTrabalho
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-sky-500/20 text-sky-300'
-                      }`}
+                      key={idx}
+                      className="flex items-center bg-slate-800/90 hover:bg-slate-800 border border-slate-700/90 rounded-2xl shrink-0 overflow-hidden"
                     >
-                      {isCasa ? (
-                        <Home className="w-3.5 h-3.5" />
-                      ) : isTrabalho ? (
-                        <Briefcase className="w-3.5 h-3.5" />
-                      ) : (
-                        <MapPin className="w-3.5 h-3.5" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-white truncate">
-                        {local.nome}
-                      </div>
-                      {local.subtitulo && (
-                        <div className="text-[10px] text-slate-400 truncate">
-                          {local.subtitulo}
+                      <button
+                        type="button"
+                        onClick={() => iniciarTrajetoParaDestino(local)}
+                        className="px-3 py-2 landscape:py-1.5 flex items-center gap-2 text-left min-w-0 max-w-[185px]"
+                      >
+                        <div
+                          className={`w-7 h-7 landscape:w-6 landscape:h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                            isCasa
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : isTrabalho
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-sky-500/20 text-sky-300'
+                          }`}
+                        >
+                          {isCasa ? (
+                            <Home className="w-3.5 h-3.5" />
+                          ) : isTrabalho ? (
+                            <Briefcase className="w-3.5 h-3.5" />
+                          ) : (
+                            <MapPin className="w-3.5 h-3.5" />
+                          )}
                         </div>
-                      )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-white truncate">
+                            {local.nome}
+                          </div>
+                          {local.subtitulo && (
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {local.subtitulo}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLocaisSalvos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Remover atalho"
+                        title="Remover atalho"
+                        className="px-2 py-3 landscape:py-2 text-slate-500 hover:text-rose-400 border-l border-slate-700/70"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                  </button>
+                  );
+                })}
+
+                {/* Botão "+" compacto para adicionar atalho rápido */}
+                <button
+                  type="button"
+                  onClick={() => setMostrarInputFavorito((v) => !v)}
+                  title="Adicionar atalho rápido"
+                  className={`h-11 landscape:h-9 px-3 rounded-2xl border flex items-center gap-1.5 text-xs font-extrabold shrink-0 transition-colors ${
+                    mostrarInputFavorito
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                      : 'bg-slate-800/70 hover:bg-slate-800 border-dashed border-slate-600 text-slate-300'
+                  }`}
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Atalho</span>
+                </button>
+              </div>
+
+              {mostrarInputFavorito && (
+                <form onSubmit={handleAdicionarLocalPredefinido} className="flex items-center gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={novoLocalQuery}
+                    onChange={(e) => setNovoLocalQuery(e.target.value)}
+                    placeholder="Ex: Casa, Milfontes, Cabo da Roca..."
+                    className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm"
+                  />
                   <button
-                    type="button"
-                    onClick={() =>
-                      setLocaisSalvos((prev) => prev.filter((_, i) => i !== idx))
-                    }
-                    aria-label="Remover atalho"
-                    title="Remover atalho"
-                    className="px-2 py-3 text-slate-500 hover:text-rose-400 border-l border-slate-700/70"
+                    type="submit"
+                    disabled={adicionandoLocal}
+                    className="h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shrink-0"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    {adicionandoLocal ? '...' : 'Guardar'}
                   </button>
-                </div>
-              );
-            })}
+                </form>
+              )}
+            </section>
 
-            {/* Botão "+" compacto para adicionar atalho rápido */}
-            <button
-              type="button"
-              onClick={() => setMostrarInputFavorito((v) => !v)}
-              title="Adicionar atalho rápido"
-              className={`h-11 px-3 rounded-2xl border flex items-center gap-1.5 text-xs font-extrabold shrink-0 transition-colors ${
-                mostrarInputFavorito
-                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                  : 'bg-slate-800/70 hover:bg-slate-800 border-dashed border-slate-600 text-slate-300'
-              }`}
-            >
-              <Plus className="w-4 h-4" />
-              <span>Atalho</span>
-            </button>
-          </div>
-
-          {mostrarInputFavorito && (
-            <form onSubmit={handleAdicionarLocalPredefinido} className="flex items-center gap-2 pt-1">
-              <input
-                type="text"
-                value={novoLocalQuery}
-                onChange={(e) => setNovoLocalQuery(e.target.value)}
-                placeholder="Ex: Casa, Milfontes, Cabo da Roca..."
-                className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm"
-              />
-              <button
-                type="submit"
-                disabled={adicionandoLocal}
-                className="h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shrink-0"
-              >
-                {adicionandoLocal ? '...' : 'Guardar'}
-              </button>
-            </form>
-          )}
-        </section>
-
-        {/* Grelha Inferior Compacta: Telemetria da Mota, Alertas Rápidos, GPX e Diário */}
-        <main className="grid grid-cols-1 md:grid-cols-12 gap-3">
-          <div className="md:col-span-6 space-y-3">
             {/* Painel Rápido de Autonomia e Manutenção da Mota */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-2 gap-2.5 landscape:gap-2">
               <div
-                className={`rounded-2xl p-3 border flex items-center justify-between gap-2 ${
+                className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
                   alertaReserva
                     ? 'bg-rose-950/70 border-rose-500'
                     : 'bg-slate-900/90 border-slate-800'
@@ -1849,20 +1850,20 @@ export default function App() {
                     <Fuel className="w-3.5 h-3.5" />
                     <span>Autonomia</span>
                   </div>
-                  <div className="text-base sm:text-lg font-black text-white">
+                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
                     ~{autonomiaRestanteKm} km
                   </div>
                 </div>
                 <button
                   onClick={() => setKmDesdeAbastecimento(0)}
-                  className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-[11px] px-2.5 py-2 rounded-xl shrink-0"
+                  className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
                 >
                   Atestar
                 </button>
               </div>
 
               <div
-                className={`rounded-2xl p-3 border flex items-center justify-between gap-2 ${
+                className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
                   alertaCorrente
                     ? 'bg-amber-950/70 border-amber-500'
                     : 'bg-slate-900/90 border-slate-800'
@@ -1873,21 +1874,24 @@ export default function App() {
                     <Wrench className="w-3.5 h-3.5" />
                     <span>Corrente</span>
                   </div>
-                  <div className="text-base sm:text-lg font-black text-white">
+                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
                     {Math.round(kmDesdeLubrificacao)} / 600 km
                   </div>
                 </div>
                 <button
                   onClick={() => setKmDesdeLubrificacao(0)}
-                  className="bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-300 font-extrabold text-[11px] px-2.5 py-2 rounded-xl shrink-0"
+                  className="bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
                 >
                   Lubrifiquei
                 </button>
               </div>
             </div>
+          </div>
 
+          {/* COLUNA DIREITA (Alertas Rápidos, Trilhos GPX/KMZ e Diário de Bordo) */}
+          <div className="landscape:col-span-5 md:col-span-5 space-y-3 landscape:space-y-2">
             {/* Controlos Rápidos de Condução */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2.5">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 landscape:p-2.5 space-y-2.5 landscape:space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-extrabold uppercase tracking-wider text-slate-300">
                   Margem Excesso Radar
@@ -1899,7 +1903,7 @@ export default function App() {
                     setExcessoVelocidade(val);
                     localStorage.setItem('excesso_velocidade_kmh', String(val));
                   }}
-                  className="rounded-xl px-3 py-1.5 text-sm font-extrabold min-w-[110px]"
+                  className="rounded-xl px-3 py-1.5 text-sm font-extrabold min-w-[105px]"
                 >
                   <option value={0}>0 km/h</option>
                   <option value={5}>+5 km/h</option>
@@ -1912,7 +1916,7 @@ export default function App() {
               <div className="grid grid-cols-4 gap-1.5">
                 <button
                   onClick={() => setIaAtiva(!iaAtiva)}
-                  className={`min-h-[48px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
+                  className={`min-h-[48px] landscape:min-h-[42px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
                     iaAtiva
                       ? 'bg-amber-500/20 border-amber-400 text-amber-300'
                       : 'bg-slate-800 border-slate-700 text-slate-400'
@@ -1924,7 +1928,7 @@ export default function App() {
 
                 <button
                   onClick={() => setAlertasRadaresAtivos(!alertasRadaresAtivos)}
-                  className={`min-h-[48px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
+                  className={`min-h-[48px] landscape:min-h-[42px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
                     alertasRadaresAtivos
                       ? 'bg-amber-500/20 border-amber-500 text-amber-300'
                       : 'bg-slate-800 border-slate-700 text-slate-400'
@@ -1936,7 +1940,7 @@ export default function App() {
 
                 <button
                   onClick={() => setAlertasPontosNegrosAtivos(!alertasPontosNegrosAtivos)}
-                  className={`min-h-[48px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
+                  className={`min-h-[48px] landscape:min-h-[42px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
                     alertasPontosNegrosAtivos
                       ? 'bg-rose-500/20 border-rose-500 text-rose-300'
                       : 'bg-slate-800 border-slate-700 text-slate-400'
@@ -1948,7 +1952,7 @@ export default function App() {
 
                 <button
                   onClick={() => setVozAtiva(!vozAtiva)}
-                  className={`min-h-[48px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
+                  className={`min-h-[48px] landscape:min-h-[42px] rounded-xl font-extrabold text-[11px] flex flex-col items-center justify-center gap-0.5 border-2 transition-all ${
                     vozAtiva
                       ? 'bg-sky-500/20 border-sky-400 text-sky-300'
                       : 'bg-slate-800 border-slate-700 text-slate-400'
@@ -1959,17 +1963,15 @@ export default function App() {
                 </button>
               </div>
             </div>
-          </div>
 
-          <div className="md:col-span-6 space-y-3">
             {/* Rotas GPX Importadas */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 landscape:p-2.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-extrabold uppercase text-slate-200 flex items-center gap-1.5">
                   <Compass className="w-4 h-4 text-sky-400" />
                   <span>Trilhos GPX / KMZ ({rotasGpxSalvas.length})</span>
                 </span>
-                <label className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs px-3 py-2 rounded-xl cursor-pointer flex items-center gap-1.5 min-h-[40px] active:scale-95 transition-transform">
+                <label className="bg-sky-600 hover:bg-sky-500 text-white font-extrabold text-xs px-3 py-2 landscape:py-1.5 rounded-xl cursor-pointer flex items-center gap-1.5 min-h-[40px] landscape:min-h-[34px] active:scale-95 transition-transform">
                   <Upload className="w-3.5 h-3.5" />
                   <span>Importar GPX / KMZ</span>
                   <input
@@ -1982,7 +1984,7 @@ export default function App() {
               </div>
 
               {rotasGpxSalvas.length > 0 && (
-                <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-28 landscape:max-h-20 overflow-y-auto pr-1">
                   {rotasGpxSalvas.map((gpx) => (
                     <div
                       key={gpx.id}
@@ -1990,7 +1992,7 @@ export default function App() {
                     >
                       <button
                         onClick={() => abrirRotaGPX(gpx)}
-                        className="flex-1 text-left px-3 py-2 min-w-0"
+                        className="flex-1 text-left px-3 py-2 landscape:py-1.5 min-w-0"
                       >
                         <div className="text-xs font-extrabold text-sky-300 truncate">
                           {gpx.nome}
@@ -2003,7 +2005,7 @@ export default function App() {
                         onClick={() =>
                           setRotasGpxSalvas((prev) => prev.filter((item) => item.id !== gpx.id))
                         }
-                        className="px-2.5 py-2.5 text-slate-400 hover:text-rose-400 border-l border-slate-700"
+                        className="px-2.5 py-2.5 landscape:py-2 text-slate-400 hover:text-rose-400 border-l border-slate-700"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -2014,7 +2016,7 @@ export default function App() {
             </div>
 
             {/* Diário de Bordo / Telemetria Gravada (Exportar GPX) */}
-            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2">
+            <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 landscape:p-2.5 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold uppercase text-emerald-400 flex items-center gap-1.5">
                   <Gauge className="w-4 h-4" />
@@ -2024,11 +2026,11 @@ export default function App() {
               </div>
 
               {viagensGravadas.length > 0 ? (
-                <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+                <div className="space-y-1.5 max-h-32 landscape:max-h-20 overflow-y-auto pr-1">
                   {viagensGravadas.map((v) => (
                     <div
                       key={v.id}
-                      className="flex items-center justify-between bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 gap-2"
+                      className="flex items-center justify-between bg-slate-800 border border-slate-700 rounded-xl px-2.5 py-2 landscape:py-1.5 gap-2"
                     >
                       <div className="min-w-0">
                         <div className="text-xs font-extrabold text-white truncate">{v.nome}</div>
@@ -2052,7 +2054,7 @@ export default function App() {
                   ))}
                 </div>
               ) : (
-                <p className="text-[11px] text-slate-400">
+                <p className="text-[11px] landscape:text-[10px] text-slate-400 leading-snug">
                   Os teus passeios são gravados com data/hora de início e fim. Após exportares o <strong className="text-emerald-300">.GPX</strong>, o registo é removido automaticamente para manter a app leve.
                 </p>
               )}
@@ -2667,7 +2669,7 @@ export default function App() {
               type="submit"
               className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
             >
-              Guardar (v2.2.0)
+              Guardar (v2.2.1)
             </button>
           </div>
         </form>
