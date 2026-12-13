@@ -587,7 +587,7 @@ export function construirEstiloVetorialMapLibre(
           paint: {
             'line-color': [
               'case',
-              ['in', roadKind, 'major_road', 'primary', 'trunk'],
+              ['match', roadKind, ['major_road', 'primary', 'trunk'], true, false],
               '#f59e0b',
               dark ? '#94a3b8' : '#fef08a',
             ],
