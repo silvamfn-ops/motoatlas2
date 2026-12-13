@@ -289,6 +289,14 @@ export default function App() {
     trigger: number;
   } | null>(null);
 
+  useEffect(() => {
+    if (!manobraFocadaMapa) return;
+    const timer = window.setTimeout(() => {
+      setManobraFocadaMapa(null);
+    }, 6500);
+    return () => window.clearTimeout(timer);
+  }, [manobraFocadaMapa]);
+
   const [locaisSalvos, setLocaisSalvos] = useState<LocalPonto[]>(() => {
     try {
       const saved = localStorage.getItem('motoatlas_locais_salvos');
@@ -3541,7 +3549,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.8)
+                Guardar (v2.5.9)
               </button>
             </div>
           </div>
@@ -3665,7 +3673,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.8)
+                  Guardar (v2.5.9)
                 </button>
               </div>
             </div>
@@ -3745,14 +3753,6 @@ export default function App() {
       : '';
     falarTexto(`${msgManobra} ${msgRad} ${msgPn} ${msgClima}`);
   };
-
-  useEffect(() => {
-    if (!manobraFocadaMapa) return;
-    const timer = window.setTimeout(() => {
-      setManobraFocadaMapa(null);
-    }, 6500);
-    return () => window.clearTimeout(timer);
-  }, [manobraFocadaMapa]);
 
   const avancarProximoPasso = () => {
     if (passosLista.length === 0) return;
