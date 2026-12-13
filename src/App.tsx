@@ -7,6 +7,7 @@ import {
   X,
   Plus,
   MapPin,
+  Star,
   Home,
   Briefcase,
   Upload,
@@ -287,6 +288,8 @@ export default function App() {
   const [novoLocalQuery, setNovoLocalQuery] = useState('');
   const [adicionandoLocal, setAdicionandoLocal] = useState(false);
   const [mostrarInputFavorito, setMostrarInputFavorito] = useState(false);
+  const [modalSalvarAtalhoDestino, setModalSalvarAtalhoDestino] = useState(false);
+  const [nomeAtalhoDestino, setNomeAtalhoDestino] = useState('');
   const [confirmarResetTotal, setConfirmarResetTotal] = useState(false);
   const [abaConfigAberta, setAbaConfigAberta] = useState<'mota' | 'condutor' | 'aplicacao' | 'mapas' | null>('mota');
   const [abaLogotipoAberta, setAbaLogotipoAberta] = useState<boolean>(false);
@@ -1533,6 +1536,7 @@ export default function App() {
     setModoMinimalistaPreto(false);
     setEmNavegacao(false);
     setSeguirMotoNoMapa(false);
+    setModalSalvarAtalhoDestino(false);
     setDestino(dest);
     setMarcarNoMapaAtivo(false);
     setSoMapaExpandido(false);
@@ -2053,40 +2057,12 @@ export default function App() {
                   );
                 })}
 
-                {/* Botão "+" compacto para adicionar atalho rápido */}
-                <button
-                  type="button"
-                  onClick={() => setMostrarInputFavorito((v) => !v)}
-                  title="Adicionar atalho rápido"
-                  className={`h-11 landscape:h-9 px-3 rounded-2xl border flex items-center gap-1.5 text-xs font-extrabold shrink-0 transition-colors ${
-                    mostrarInputFavorito
-                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                      : 'bg-slate-800/70 hover:bg-slate-800 border-dashed border-slate-600 text-slate-300'
-                  }`}
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Atalho</span>
-                </button>
+                {locaisSalvos.length === 0 && (
+                  <span className="text-[11px] font-semibold text-slate-400 py-1.5">
+                    Escolhe um destino e toca em ★ Guardar para o fixar aqui.
+                  </span>
+                )}
               </div>
-
-              {mostrarInputFavorito && (
-                <form onSubmit={handleAdicionarLocalPredefinido} className="flex items-center gap-2 pt-1">
-                  <input
-                    type="text"
-                    value={novoLocalQuery}
-                    onChange={(e) => setNovoLocalQuery(e.target.value)}
-                    placeholder="Ex: Casa, Milfontes, Cabo da Roca..."
-                    className="flex-1 min-w-0 rounded-xl px-3 py-2 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    disabled={adicionandoLocal}
-                    className="h-11 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shrink-0"
-                  >
-                    {adicionandoLocal ? '...' : 'Guardar'}
-                  </button>
-                </form>
-              )}
             </section>
 
             {/* Painel Rápido de Autonomia e Manutenção da Mota (2 colunas lado a lado) */}
@@ -3371,7 +3347,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.5.5)
+                Guardar (v2.5.6)
               </button>
             </div>
           </div>
@@ -3495,7 +3471,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.5.5)
+                  Guardar (v2.5.6)
                 </button>
               </div>
             </div>
@@ -4197,6 +4173,45 @@ export default function App() {
               </div>
             </div>
 
+            {!modoConducaoLivre && destino && (() => {
+              const jaGuardado = locaisSalvos.some(
+                (l) =>
+                  Math.abs(l.lat - destino.lat) < 0.0008 &&
+                  Math.abs(l.lng - destino.lng) < 0.0008
+              );
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (jaGuardado) {
+                      setLocaisSalvos((prev) =>
+                        prev.filter(
+                          (l) =>
+                            !(
+                              Math.abs(l.lat - destino.lat) < 0.0008 &&
+                              Math.abs(l.lng - destino.lng) < 0.0008
+                            )
+                        )
+                      );
+                      setModalSalvarAtalhoDestino(false);
+                    } else {
+                      setNomeAtalhoDestino(destino.nome);
+                      setModalSalvarAtalhoDestino((v) => !v);
+                    }
+                  }}
+                  title={jaGuardado ? 'Remover dos atalhos rápidos' : 'Guardar este destino como atalho rápido'}
+                  className={`h-10 px-2.5 rounded-xl font-extrabold text-xs border flex items-center gap-1 shrink-0 transition-colors ${
+                    jaGuardado
+                      ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                      : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-200'
+                  }`}
+                >
+                  <Star className={`w-3.5 h-3.5 ${jaGuardado ? 'fill-amber-400 text-amber-400' : 'text-amber-300'}`} />
+                  <span className="hidden sm:inline">{jaGuardado ? 'Atalho' : 'Guardar'}</span>
+                </button>
+              );
+            })()}
+
             <button
               onClick={() => {
                 if (emNavegacao || modoConducaoLivre) finalizarEGuardarTelemetria();
@@ -4218,6 +4233,46 @@ export default function App() {
               <span>Sair</span>
             </button>
           </div>
+
+          {/* Barra de confirmação rápida para criar atalho do destino verificado no mapa */}
+          {modalSalvarAtalhoDestino && destino && !modoConducaoLivre && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const nomeFinal = nomeAtalhoDestino.trim() || destino.nome;
+                const novoAtalho: LocalPonto = {
+                  ...destino,
+                  nome: nomeFinal,
+                  subtitulo: destino.subtitulo || `${destino.lat.toFixed(4)}, ${destino.lng.toFixed(4)}`,
+                };
+                setLocaisSalvos((prev) => [novoAtalho, ...prev]);
+                setModalSalvarAtalhoDestino(false);
+              }}
+              className="mx-2.5 mt-2 bg-amber-950/90 border-2 border-amber-400/80 rounded-2xl p-2 flex items-center gap-2 shrink-0"
+            >
+              <Star className="w-4 h-4 text-amber-400 fill-amber-400 shrink-0" />
+              <input
+                type="text"
+                value={nomeAtalhoDestino}
+                onChange={(e) => setNomeAtalhoDestino(e.target.value)}
+                placeholder="Nome do atalho (ex: Casa, Trabalho...)"
+                className="flex-1 min-w-0 !min-h-[38px] !py-1.5 !px-2.5 !text-xs rounded-xl"
+              />
+              <button
+                type="submit"
+                className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0"
+              >
+                Criar Atalho
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalSalvarAtalhoDestino(false)}
+                className="h-9 px-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold shrink-0"
+              >
+                ✕
+              </button>
+            </form>
+          )}
 
           {/* Barra de Progresso Visual da Viagem */}
           {emNavegacao && rotaSelecionada && (

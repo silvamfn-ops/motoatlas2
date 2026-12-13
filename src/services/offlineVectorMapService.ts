@@ -612,11 +612,13 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
+          minzoom: 12.5,
           filter: ['match', roadKind, ['minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#020617' : '#475569',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 2.6, 15, 9.0, 18, 18.5],
+            'line-color': dark ? '#020617' : '#94a3b8',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 1.2, 15, 4.0, 18, 10.5],
+            'line-opacity': 0.72,
           },
         },
         {
@@ -624,11 +626,13 @@ export function construirEstiloVetorialMapLibre(
           type: 'line',
           source: 'protomaps',
           'source-layer': 'roads',
+          minzoom: 12.5,
           filter: ['match', roadKind, ['minor_road', 'minor', 'other', 'service', 'residential', 'unclassified', 'living_street', 'track'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#64748b' : '#ffffff',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 6.6, 18, 14.5],
+            'line-color': dark ? '#334155' : '#f8fafc',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 12.5, 0.8, 15, 2.8, 18, 8.0],
+            'line-opacity': 0.85,
           },
         },
         {
@@ -639,8 +643,9 @@ export function construirEstiloVetorialMapLibre(
           filter: ['match', roadKind, ['medium_road', 'major_road', 'secondary', 'tertiary', 'primary', 'trunk'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#020617' : '#78350f',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.2, 13, 10.0, 17, 20.0],
+            'line-color': dark ? '#020617' : '#94a3b8',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.4, 13, 4.4, 17, 11.5],
+            'line-opacity': 0.82,
           },
         },
         {
@@ -654,10 +659,11 @@ export function construirEstiloVetorialMapLibre(
             'line-color': [
               'case',
               ['match', roadKind, ['major_road', 'primary', 'trunk'], true, false],
-              '#f59e0b',
-              dark ? '#94a3b8' : '#fef08a',
+              dark ? '#6b5835' : '#fde68a',
+              dark ? '#3f4e63' : '#fef9c3',
             ],
-            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 2.2, 13, 7.6, 17, 16.0],
+            'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.9, 13, 3.0, 17, 9.0],
+            'line-opacity': 0.85,
           },
         },
         {
@@ -668,8 +674,9 @@ export function construirEstiloVetorialMapLibre(
           filter: ['match', roadKind, ['highway', 'motorway'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#e0f2fe' : '#0c4a6e',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.6, 12, 10.8, 16, 21.5],
+            'line-color': dark ? '#0f172a' : '#475569',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.6, 12, 4.8, 16, 12.5],
+            'line-opacity': 0.88,
           },
         },
         {
@@ -680,8 +687,9 @@ export function construirEstiloVetorialMapLibre(
           filter: ['match', roadKind, ['highway', 'motorway'], true, false],
           layout: { 'line-cap': 'round', 'line-join': 'round' },
           paint: {
-            'line-color': dark ? '#0ea5e9' : '#0284c7',
-            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.4, 12, 8.2, 16, 17.5],
+            'line-color': dark ? '#355270' : '#93c5fd',
+            'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.0, 12, 3.4, 16, 9.5],
+            'line-opacity': 0.88,
           },
         },
         {
@@ -865,8 +873,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'secondary', 'tertiary'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#020617' : '#78350f',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 2.4, 14, 8.4, 17, 17.5],
+          'line-color': dark ? '#020617' : '#94a3b8',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.3, 14, 4.2, 17, 11.0],
+          'line-opacity': 0.82,
         },
       },
       {
@@ -877,8 +886,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'secondary', 'tertiary'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#475569' : '#fef08a',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.5, 14, 6.2, 17, 14.0],
+          'line-color': dark ? '#334155' : '#fef9c3',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.8, 14, 2.8, 17, 8.2],
+          'line-opacity': 0.85,
         },
       },
       {
@@ -889,8 +899,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'primary', 'trunk'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#020617' : '#7c2d12',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 2.8, 13, 9.2, 16, 18.5],
+          'line-color': dark ? '#020617' : '#94a3b8',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.4, 13, 4.6, 16, 11.5],
+          'line-opacity': 0.85,
         },
       },
       {
@@ -901,8 +912,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['in', 'class', 'primary', 'trunk'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#b45309' : '#f59e0b',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 1.8, 13, 6.8, 16, 15.0],
+          'line-color': dark ? '#6b5835' : '#fde68a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 7, 0.9, 13, 3.2, 16, 9.0],
+          'line-opacity': 0.88,
         },
       },
       {
@@ -913,8 +925,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['==', 'class', 'motorway'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#e0f2fe' : '#0c4a6e',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.0, 12, 9.6, 16, 19.5],
+          'line-color': dark ? '#0f172a' : '#475569',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.6, 12, 4.8, 16, 12.5],
+          'line-opacity': 0.88,
         },
       },
       {
@@ -925,8 +938,9 @@ export function construirEstiloVetorialMapLibre(
         filter: ['==', 'class', 'motorway'],
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': dark ? '#0284c7' : '#0ea5e9',
-          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 2.0, 12, 7.2, 16, 16.0],
+          'line-color': dark ? '#355270' : '#93c5fd',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.0, 12, 3.4, 16, 9.5],
+          'line-opacity': 0.88,
         },
       },
       {

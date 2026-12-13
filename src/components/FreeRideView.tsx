@@ -332,7 +332,7 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       (map.getSource('pontos-negros-pts') as maplibregl.GeoJSONSource).setData(pnPoints);
     }
 
-    // 2. Rotas candidatas e rota ativa
+    // 2. Rotas candidatas e rota ativa (contraste máximo sobre qualquer fundo de mapa)
     const rotasOrdenadas = [...rList].sort((a, b) =>
       a.id === rAtiva ? 1 : b.id === rAtiva ? -1 : 0
     );
@@ -340,19 +340,20 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       type: 'FeatureCollection',
       features: rotasOrdenadas.map((r) => {
         const isAtiva = r.id === rAtiva;
+        // Magenta vibrante (#ff2e93) para Curvas e Ciano elétrico (#00f0ff) para Rápida/S.Portagens
         const cor = isAtiva
           ? r.tipoVia === 'sinuosa'
-            ? '#f59e0b'
-            : '#38bdf8'
-          : '#64748b';
+            ? '#ff2e93'
+            : '#00f0ff'
+          : '#94a3b8';
         return {
           type: 'Feature',
           properties: {
             id: r.id,
             ativa: isAtiva ? 1 : 0,
             cor,
-            largura: isAtiva ? 8 : 5,
-            opacidade: isAtiva ? 0.96 : 0.45,
+            largura: isAtiva ? 9 : 3.5,
+            opacidade: isAtiva ? 1 : 0.28,
           },
           geometry: {
             type: 'LineString',
@@ -421,6 +422,18 @@ export const FreeRideView: React.FC<MapViewProps> = ({
     if (!map.getSource('rotas-source')) {
       map.addSource('rotas-source', { type: 'geojson', data: rotasGeo });
       map.addLayer({
+        id: 'rotas-halo',
+        type: 'line',
+        source: 'rotas-source',
+        filter: ['==', ['get', 'ativa'], 1],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: {
+          'line-color': '#ffffff',
+          'line-width': 15,
+          'line-opacity': 0.94,
+        },
+      });
+      map.addLayer({
         id: 'rotas-casing',
         type: 'line',
         source: 'rotas-source',
@@ -428,8 +441,8 @@ export const FreeRideView: React.FC<MapViewProps> = ({
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': '#020617',
-          'line-width': 11,
-          'line-opacity': 0.85,
+          'line-width': 12,
+          'line-opacity': 0.96,
         },
       });
       map.addLayer({
