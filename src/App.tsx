@@ -43,6 +43,9 @@ import {
   Unlock,
   Smartphone,
   Route,
+  User,
+  ChevronDown,
+  Map as MapIcon,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import { FreeRideView } from './components/FreeRideView';
@@ -173,6 +176,23 @@ export default function App() {
     Number(localStorage.getItem('excesso_velocidade_kmh') || 10)
   );
 
+  // Dados da Mota & Condutor
+  const [modeloMota, setModeloMota] = useState<string>(
+    () => localStorage.getItem('motoatlas_modelo_mota') || ''
+  );
+  const [matriculaMota, setMatriculaMota] = useState<string>(
+    () => localStorage.getItem('motoatlas_matricula_mota') || ''
+  );
+  const [capacidadeDepositoL, setCapacidadeDepositoL] = useState<number>(() =>
+    Number(localStorage.getItem('motoatlas_capacidade_deposito_l') || 15)
+  );
+  const [consumoMedioL100, setConsumoMedioL100] = useState<number>(() =>
+    Number(localStorage.getItem('motoatlas_consumo_medio_l100') || 5.2)
+  );
+  const [nomeCondutor, setNomeCondutor] = useState<string>(
+    () => localStorage.getItem('motoatlas_nome_condutor') || ''
+  );
+
   // Autonomia e Manutenção da Mota
   const [autonomiaDepositoKm, setAutonomiaDepositoKm] = useState<number>(() =>
     Number(localStorage.getItem('motoatlas_autonomia_deposito') || 280)
@@ -252,6 +272,9 @@ export default function App() {
   const [novoLocalQuery, setNovoLocalQuery] = useState('');
   const [adicionandoLocal, setAdicionandoLocal] = useState(false);
   const [mostrarInputFavorito, setMostrarInputFavorito] = useState(false);
+  const [confirmarResetTotal, setConfirmarResetTotal] = useState(false);
+  const [abaConfigAberta, setAbaConfigAberta] = useState<'mota' | 'condutor' | 'aplicacao' | 'mapas' | null>('mota');
+  const [abaLogotipoAberta, setAbaLogotipoAberta] = useState<boolean>(false);
 
   const [rotasGpxSalvas, setRotasGpxSalvas] = useState<RotaGPXSalva[]>(() => {
     try {
@@ -1149,6 +1172,25 @@ export default function App() {
     });
   };
 
+  const handleReiniciarAplicacaoTotal = async () => {
+    try {
+      // Limpar todas as chaves do localStorage e sessionStorage
+      localStorage.clear();
+      sessionStorage.clear();
+      document.documentElement.removeAttribute('data-forced-orientation');
+
+      // Limpar caches do Service Worker (mantendo os ficheiros PMTiles offline se existirem em IndexedDB, ou limpando caches HTTP)
+      if ('caches' in window) {
+        const cacheNames = await caches.keys();
+        await Promise.all(cacheNames.map((name) => caches.delete(name)));
+      }
+    } catch {
+      // Ignorar erros de storage bloqueado
+    } finally {
+      window.location.reload();
+    }
+  };
+
   const alternarModoMotaLandscape = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -1319,22 +1361,50 @@ export default function App() {
     if (e) e.preventDefault();
     if (!queryPesquisa.trim()) return;
     setAPesquisar(true);
-    const res = await pesquisarLocal(queryPesquisa);
+    const res = await pesquisarLocal(queryPesquisa, {
+      googleApiKey: geminiKey,
+      posicaoAtual: posicaoGpsAtual,
+    });
     setSugestoesPesquisa(res);
     setAPesquisar(false);
   };
+
+  useEffect(() => {
+    if (ecraAtivo !== 'pesquisa_ab') return;
+    const termo = queryPesquisa.trim();
+    if (termo.length < 3) return;
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      setAPesquisar(true);
+      const res = await pesquisarLocal(termo, {
+        googleApiKey: geminiKey,
+        posicaoAtual: posicaoGpsAtual,
+      });
+      if (!cancelado) {
+        setSugestoesPesquisa(res);
+        setAPesquisar(false);
+      }
+    }, 400);
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
+  }, [queryPesquisa, ecraAtivo, geminiKey, posicaoGpsAtual]);
 
   const handleAdicionarLocalPredefinido = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!novoLocalQuery.trim()) return;
     setAdicionandoLocal(true);
-    const res = await pesquisarLocal(novoLocalQuery);
+    const res = await pesquisarLocal(novoLocalQuery, {
+      googleApiKey: geminiKey,
+      posicaoAtual: posicaoGpsAtual,
+    });
     setAdicionandoLocal(false);
     if (res.length > 0) {
       setLocaisSalvos((prev) => [res[0], ...prev]);
       setNovoLocalQuery('');
     } else {
-      alert('Local não encontrado. Tenta incluir a localidade (ex: Sintra, Lisboa).');
+      alert('Local ou ponto de interesse não encontrado. Tenta incluir a localidade (ex: Sintra, Córdoba).');
     }
   };
 
@@ -1699,17 +1769,17 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <button
               onClick={ciclarOrientacaoFixa}
-              className={`h-10 landscape:h-9 px-2.5 sm:px-3 rounded-xl border font-extrabold text-xs flex items-center gap-1.5 transition-colors ${
+              className={`h-10 landscape:h-9 px-2.5 sm:px-3.5 rounded-xl border font-extrabold text-xs flex items-center gap-1.5 transition-colors ${
                 orientacaoFixa === 'auto'
-                  ? 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-slate-300'
+                  ? 'bg-amber-500/20 hover:bg-amber-500/30 border-amber-400/60 text-amber-300'
                   : 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-400 text-sky-300'
               }`}
-              title="Fixar orientação do ecrã (Auto → Horizontal → Vertical) e memorizar preferência"
+              title="Fixar rotação do ecrã (Auto → Horizontal → Vertical) e memorizar preferência"
             >
               {orientacaoFixa === 'auto' ? (
-                <Unlock className="w-3.5 h-3.5 text-slate-400" />
+                <Unlock className="w-3.5 h-3.5" />
               ) : (
-                <Lock className="w-3.5 h-3.5 text-sky-300" />
+                <Lock className="w-3.5 h-3.5" />
               )}
               <Smartphone
                 className={`w-3.5 h-3.5 transition-transform ${
@@ -1723,15 +1793,6 @@ export default function App() {
                   ? 'Horiz.'
                   : 'Vert.'}
               </span>
-            </button>
-
-            <button
-              onClick={alternarModoMotaLandscape}
-              className="h-10 landscape:h-9 px-2.5 sm:px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-xs flex items-center gap-1"
-              title="Travar em Ecrã Inteiro Horizontal"
-            >
-              {ecraInteiro ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-              <span className="hidden xs:inline">{ecraInteiro ? 'Sair' : 'Ecrã Mota'}</span>
             </button>
 
             <button
@@ -1914,71 +1975,78 @@ export default function App() {
               )}
             </section>
 
-            {/* Painel Rápido de Autonomia, Manutenção e Odómetro Total da App */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 landscape:grid-cols-3 gap-2.5 landscape:gap-2">
-              <div
-                className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
-                  alertaReserva
-                    ? 'bg-rose-950/70 border-rose-500'
-                    : 'bg-slate-900/90 border-slate-800'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold uppercase text-amber-400 flex items-center gap-1">
-                    <Fuel className="w-3.5 h-3.5" />
-                    <span>Autonomia</span>
-                  </div>
-                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
-                    ~{autonomiaRestanteKm} km
-                  </div>
-                </div>
-                <button
-                  onClick={() => setKmDesdeAbastecimento(0)}
-                  className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
+            {/* Painel Rápido de Autonomia e Manutenção da Mota (2 colunas lado a lado) */}
+            <div className="space-y-2.5 landscape:space-y-2">
+              <div className="grid grid-cols-2 gap-2.5 landscape:gap-2">
+                <div
+                  className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
+                    alertaReserva
+                      ? 'bg-rose-950/70 border-rose-500'
+                      : 'bg-slate-900/90 border-slate-800'
+                  }`}
                 >
-                  Atestar
-                </button>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold uppercase text-amber-400 flex items-center gap-1">
+                      <Fuel className="w-3.5 h-3.5" />
+                      <span>Autonomia</span>
+                    </div>
+                    <div className="text-base sm:text-lg landscape:text-base font-black text-white">
+                      ~{autonomiaRestanteKm} km
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setKmDesdeAbastecimento(0)}
+                    className="bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
+                  >
+                    Atestar
+                  </button>
+                </div>
+
+                <div
+                  className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
+                    alertaCorrente
+                      ? 'bg-amber-950/70 border-amber-500'
+                      : 'bg-slate-900/90 border-slate-800'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold uppercase text-sky-400 flex items-center gap-1">
+                      <Wrench className="w-3.5 h-3.5" />
+                      <span>Corrente</span>
+                    </div>
+                    <div className="text-base sm:text-lg landscape:text-base font-black text-white">
+                      {Math.round(kmDesdeLubrificacao)} / 600 km
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setKmDesdeLubrificacao(0)}
+                    className="bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
+                  >
+                    Lubrifiquei
+                  </button>
+                </div>
               </div>
 
-              <div
-                className={`rounded-2xl p-3 landscape:p-2.5 border flex items-center justify-between gap-2 ${
-                  alertaCorrente
-                    ? 'bg-amber-950/70 border-amber-500'
-                    : 'bg-slate-900/90 border-slate-800'
-                }`}
-              >
-                <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold uppercase text-sky-400 flex items-center gap-1">
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Corrente</span>
+              {/* Janela Compacta de Odómetro Total por baixo da Autonomia e Corrente */}
+              <div className="rounded-2xl px-3.5 py-2.5 landscape:py-2 border bg-slate-900/90 border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center shrink-0">
+                    <Route className="w-3.5 h-3.5 text-emerald-400" />
                   </div>
-                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
-                    {Math.round(kmDesdeLubrificacao)} / 600 km
-                  </div>
-                </div>
-                <button
-                  onClick={() => setKmDesdeLubrificacao(0)}
-                  className="bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-300 font-extrabold text-[11px] px-2.5 py-2 landscape:py-1.5 rounded-xl shrink-0"
-                >
-                  Lubrifiquei
-                </button>
-              </div>
-
-              <div className="rounded-2xl p-3 landscape:p-2.5 border bg-slate-900/90 border-slate-800 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-extrabold uppercase text-emerald-400 flex items-center gap-1">
-                    <Route className="w-3.5 h-3.5" />
-                    <span>Total Viagens</span>
-                  </div>
-                  <div className="text-base sm:text-lg landscape:text-base font-black text-white">
-                    {kmTotaisApp >= 100
-                      ? `${Math.round(kmTotaisApp)} km`
-                      : `${kmTotaisApp.toFixed(1)} km`}
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-400">
+                      Odómetro Total de Viagens
+                    </div>
+                    <div className="text-[11px] text-slate-400 truncate">
+                      Distância acumulada registada pela MotoAtlas
+                    </div>
                   </div>
                 </div>
-                <span className="text-[10px] font-bold text-slate-400 bg-slate-800/90 border border-slate-700 px-2 py-1 rounded-lg shrink-0">
-                  Odómetro
-                </span>
+                <div className="text-base sm:text-lg landscape:text-base font-black text-white shrink-0">
+                  {kmTotaisApp >= 100
+                    ? `${Math.round(kmTotaisApp)} km`
+                    : `${kmTotaisApp.toFixed(1)} km`}
+                </div>
               </div>
             </div>
           </div>
@@ -2194,7 +2262,7 @@ export default function App() {
               autoFocus
               value={queryPesquisa}
               onChange={(e) => setQueryPesquisa(e.target.value)}
-              placeholder="Escreve a morada, serra, Córdoba, Zafra..."
+              placeholder="Morada, restaurante, miradouro, hotel, serra..."
               className="w-full h-14 rounded-2xl pl-4 pr-10 text-base sm:text-lg font-bold"
             />
             {queryPesquisa && (
@@ -2223,8 +2291,13 @@ export default function App() {
 
         {sugestoesPesquisa.length > 0 ? (
           <div className="space-y-2">
-            <div className="text-xs font-extrabold uppercase tracking-wider text-slate-400">
-              Resultados encontrados (toca para calcular rota):
+            <div className="flex items-center justify-between gap-2 text-xs font-extrabold uppercase tracking-wider text-slate-400">
+              <span>Resultados encontrados (toca para calcular rota):</span>
+              {sugestoesPesquisa.some((s) => s.fonte === 'google') && (
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-sky-500/20 border border-sky-400/50 text-sky-300">
+                  Google POI
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {sugestoesPesquisa.map((item, idx) => (
@@ -2233,9 +2306,20 @@ export default function App() {
                   onClick={() => iniciarTrajetoParaDestino(item)}
                   className="text-left bg-slate-900 hover:bg-slate-800 border-2 border-slate-700 hover:border-amber-500 rounded-2xl p-4 transition-all min-h-[64px]"
                 >
-                  <div className="text-base font-extrabold text-white flex items-center gap-2">
-                    <MapPin className="w-5 h-5 text-amber-400 shrink-0" />
-                    <span className="truncate">{item.nome}</span>
+                  <div className="text-base font-extrabold text-white flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <MapPin
+                        className={`w-5 h-5 shrink-0 ${
+                          item.fonte === 'google' ? 'text-sky-400' : 'text-amber-400'
+                        }`}
+                      />
+                      <span className="truncate">{item.nome}</span>
+                    </div>
+                    {item.categoria && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-700 text-sky-300 shrink-0">
+                        {item.categoria}
+                      </span>
+                    )}
                   </div>
                   {item.subtitulo && (
                     <div className="text-xs font-medium text-slate-300 mt-1 pl-7 truncate">
@@ -2275,496 +2359,851 @@ export default function App() {
   // ECRÃ 3: DEFINIÇÕES DA MOTA, AUTONOMIA & COPILOTO IA
   // ============================================================================
   if (ecraAtivo === 'definicoes') {
+    const autonomiaCalculadaPorConsumo =
+      consumoMedioL100 > 0
+        ? Math.round((capacidadeDepositoL / consumoMedioL100) * 100)
+        : autonomiaDepositoKm;
+
     return (
-      <div className="min-h-screen w-full bg-slate-950 text-white p-3 sm:p-5 flex items-center justify-center overflow-y-auto">
+      <div className="min-h-screen w-full bg-slate-950 text-white p-3 sm:p-5 flex items-start sm:items-center justify-center overflow-y-auto">
         <form
           onSubmit={(e) => {
             e.preventDefault();
             localStorage.setItem('motoatlas_marca_mota', marcaMotaId);
+            localStorage.setItem('motoatlas_modelo_mota', modeloMota.trim());
+            localStorage.setItem('motoatlas_matricula_mota', matriculaMota.trim().toUpperCase());
+            localStorage.setItem('motoatlas_capacidade_deposito_l', String(capacidadeDepositoL));
+            localStorage.setItem('motoatlas_consumo_medio_l100', String(consumoMedioL100));
             localStorage.setItem('motoatlas_autonomia_deposito', String(autonomiaDepositoKm));
+            localStorage.setItem('motoatlas_nome_condutor', nomeCondutor.trim());
+            localStorage.setItem('excesso_velocidade_kmh', String(excessoVelocidade));
             localStorage.setItem('gemini_api_key', geminiKey.trim());
             localStorage.setItem('tomtom_api_key', tomtomKey.trim());
             localStorage.setItem('ia_tolerancia_min', String(toleranciaDesvioMin));
             localStorage.setItem('motoatlas_voz_pt_uri', vozPtUri);
             localStorage.setItem('motoatlas_cor_ecra_preto', corEcraPreto);
+            setConfirmarResetTotal(false);
             setEcraAtivo('home');
           }}
-          className="bg-slate-900 border-2 border-slate-700 rounded-3xl p-4 sm:p-5 w-full max-w-2xl space-y-4 shadow-2xl my-auto"
+          className="bg-slate-900 border-2 border-slate-700 rounded-3xl p-4 sm:p-5 w-full max-w-2xl space-y-3 shadow-2xl my-auto"
         >
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-extrabold text-white flex items-center gap-2">
-              <Bike className="w-5 h-5 text-amber-400" />
-              <span>Configuração da Mota & Copiloto IA</span>
-            </h2>
+          {/* Cabeçalho das Configurações */}
+          <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center">
+                <Settings className="w-5 h-5 text-amber-400" />
+              </div>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-white leading-tight">
+                  Configurações MotoAtlas
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Mota • Condutor • Aplicação • Mapas Offline
+                </p>
+              </div>
+            </div>
             <button
               type="button"
-              onClick={() => setEcraAtivo('home')}
-              className="p-2 rounded-xl bg-slate-800 text-slate-300"
+              onClick={() => {
+                setConfirmarResetTotal(false);
+                setEcraAtivo('home');
+              }}
+              className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300"
+              aria-label="Fechar configurações"
             >
               <X className="w-6 h-6" />
             </button>
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-extrabold text-amber-300">
-                Emblema da Mota (pasta public/logos/):
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  localStorage.setItem('motoatlas_marca_mota', marcaMotaId);
-                  setEcraAtivo('home');
-                  setMostrarSplash(true);
-                  setTimeout(() => setMostrarSplash(false), 1800);
-                }}
-                className="text-xs font-extrabold text-sky-300 underline"
-              >
-                Pré-visualizar Splash
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
-              {MARCAS_MOTA.map((marca) => {
-                const selecionada = marcaMotaId === marca.id;
-                return (
-                  <button
-                    key={marca.id}
-                    type="button"
-                    onClick={() => setMarcaMotaId(marca.id)}
-                    className={`p-2 rounded-xl border-2 text-left flex items-center gap-2.5 transition-all ${
-                      selecionada
-                        ? 'bg-slate-800 border-amber-400 shadow-md'
-                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <MotoBrandLogo marcaId={marca.id} size="sm" />
-                    <span className="text-xs font-extrabold text-white truncate">
-                      {marca.nome}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 space-y-2">
-            <label className="text-xs font-extrabold uppercase text-sky-300 block">
-              Perspetiva do Mapa de Navegação (2D / 3D)
-            </label>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setMapaModo3D(true);
-                  localStorage.setItem('motoatlas_mapa_3d', 'true');
-                }}
-                className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
-                  mapaModo3D
-                    ? 'bg-sky-500/20 border-sky-400 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400'
-                }`}
-              >
-                Mapa 3D (Inclinação + Edifícios)
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMapaModo3D(false);
-                  localStorage.setItem('motoatlas_mapa_3d', 'false');
-                }}
-                className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
-                  !mapaModo3D
-                    ? 'bg-amber-500/20 border-amber-400 text-white'
-                    : 'bg-slate-950 border-slate-800 text-slate-400'
-                }`}
-              >
-                Mapa 2D (Vista Plana Clássica)
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-slate-200">
-                Autonomia Total do Depósito (km)
-              </label>
-              <input
-                type="number"
-                min={80}
-                max={700}
-                value={autonomiaDepositoKm}
-                onChange={(e) => setAutonomiaDepositoKm(Number(e.target.value))}
-                className="w-full rounded-xl px-3 py-2.5 text-base"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-extrabold text-slate-200">
-                Google Gemini API Key (Copiloto IA)
-              </label>
-              <input
-                type="password"
-                value={geminiKey}
-                onChange={(e) => setGeminiKey(e.target.value)}
-                placeholder="AIzaSy..."
-                className="w-full rounded-xl px-3 py-2.5 text-base"
-              />
-            </div>
-
-            <div className="space-y-1 sm:col-span-2">
-              <label className="text-xs font-extrabold text-slate-200">
-                TomTom Traffic API Key (Trânsito, Acidentes & Cortes de Estrada em Tempo Real)
-              </label>
-              <input
-                type="password"
-                value={tomtomKey}
-                onChange={(e) => setTomtomKey(e.target.value)}
-                placeholder="Chave gratuita developer.tomtom.com..."
-                className="w-full rounded-xl px-3 py-2.5 text-base"
-              />
-              <p className="text-[11px] text-slate-400">
-                Opcional (plano gratuito até 2.500 pedidos/dia em developer.tomtom.com). Ativa alertas de acidentes, filas e cortes de via no mapa, na voz e no Copiloto IA.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-extrabold text-slate-200">
-              Desvio máximo aceitável para evitar chuva/pontos negros: {toleranciaDesvioMin} min
-            </label>
-            <input
-              type="range"
-              min={5}
-              max={45}
-              step={5}
-              value={toleranciaDesvioMin}
-              onChange={(e) => setToleranciaDesvioMin(Number(e.target.value))}
-              className="w-full accent-amber-500 h-8"
-            />
-          </div>
-
-          {/* Voz do Intercomunicador & Cor Néon do Ecrã Preto */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
-            <div className="space-y-1.5">
-              <label className="text-xs font-extrabold text-slate-200">
-                Voz do Copiloto / Intercomunicador (Português)
-              </label>
-              <div className="flex gap-2">
-                <select
-                  value={vozPtUri}
-                  onChange={(e) => setVozPtUri(e.target.value)}
-                  className="flex-1 rounded-xl px-3 py-2.5 text-sm bg-slate-950 border border-slate-700 text-white"
-                >
-                  <option value="">Voz Portuguesa Automática (Padrão)</option>
-                  {vozesPtDisponiveis.map((v) => (
-                    <option key={v.voiceURI} value={v.voiceURI}>
-                      {v.name} ({v.lang})
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() =>
-                    falarComIntercom(
-                      'Teste de voz do MotoAtlas Solo. A duzentos metros, sair na segunda saída da rotunda.',
-                      true,
-                      vozPtUri
-                    )
-                  }
-                  className="px-3 py-2.5 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-300 text-xs font-extrabold shrink-0"
-                >
-                  Testar
-                </button>
-              </div>
-              {vozesPtDisponiveis.length === 0 && (
-                <p className="text-[11px] text-slate-400">
-                  A usar a voz portuguesa nativa do dispositivo.
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-extrabold text-slate-200">
-                Cor dos Sinais no Ecrã Preto (Alto Contraste)
-              </label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[
-                  { id: 'amarelo_neon', nome: 'Amarelo', hex: '#fde047' },
-                  { id: 'verde_neon', nome: 'Verde', hex: '#4ade80' },
-                  { id: 'azul_neon', nome: 'Azul', hex: '#38bdf8' },
-                  { id: 'branco', nome: 'Branco', hex: '#ffffff' },
-                  { id: 'laranja_neon', nome: 'Laranja', hex: '#fb923c' },
-                ].map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setCorEcraPreto(c.id as any)}
-                    className={`py-2 px-1 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all ${
-                      corEcraPreto === c.id
-                        ? 'border-white bg-slate-800 scale-105'
-                        : 'border-slate-700 bg-slate-950 opacity-80'
-                    }`}
-                  >
-                    <span
-                      className="w-5 h-5 rounded-full border border-black/40 shadow"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                    <span className="text-[10px] font-extrabold text-slate-200">{c.nome}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Mapas Vetoriais Offline Multi-Região (.PMTiles — Portugal, Andaluzia, Galiza, etc.) */}
-          <div className="bg-slate-950/85 border border-emerald-500/45 rounded-2xl p-3.5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase text-emerald-300 flex items-center gap-1.5">
-                <MapPin className="w-4 h-4" />
-                <span>Mapas Vetoriais Offline por Região (.PMTiles)</span>
-              </span>
-              {regioesOffline.length > 0 && (
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300">
-                  {regioesOffline.length} {regioesOffline.length === 1 ? 'REGIÃO ATIVA' : 'REGIÕES ATIVAS'}
-                </span>
-              )}
-            </div>
-
-            <input
-              ref={pmtilesInputRef}
-              type="file"
-              accept=".pmtiles,application/octet-stream"
-              onChange={handleImportarPMTiles}
-              className="hidden"
-            />
-
-            {/* Barra de progresso de download/importação */}
-            {progressoDownloadPMTiles && (
-              <div className="bg-slate-900 border border-amber-400/60 rounded-xl p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-amber-300">
-                    {progressoDownloadPMTiles.texto}
-                  </span>
-                  {abortDownloadPMTilesRef.current && (
-                    <button
-                      type="button"
-                      onClick={() => abortDownloadPMTilesRef.current?.abort()}
-                      className="text-[11px] font-extrabold text-rose-300 underline shrink-0"
-                    >
-                      Cancelar
-                    </button>
-                  )}
+          {/* ================================================================ */}
+          {/* ABA EXTENSÍVEL 1: MOTA                                           */}
+          {/* ================================================================ */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAbaConfigAberta((prev) => (prev === 'mota' ? null : 'mota'))}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/80 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center shrink-0">
+                  <Bike className="w-5 h-5 text-amber-400" />
                 </div>
-                {progressoDownloadPMTiles.percentagem !== null && (
-                  <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-emerald-400 transition-all duration-200"
-                      style={{ width: `${progressoDownloadPMTiles.percentagem}%` }}
-                    />
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-white">Mota</div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {marcaAtivaObj.nome}
+                    {modeloMota ? ` ${modeloMota}` : ''} • Depósito {capacidadeDepositoL}L • ~{autonomiaDepositoKm} km
                   </div>
-                )}
-              </div>
-            )}
-
-            {/* Lista de Regiões já guardadas no iPhone */}
-            {regioesOffline.length > 0 && (
-              <div className="space-y-1.5">
-                <div className="text-[11px] font-extrabold uppercase text-slate-400">
-                  Regiões descarregadas no iPhone (troca automática por GPS):
                 </div>
-                {regioesOffline.map((reg) => (
-                  <div
-                    key={reg.id}
-                    className="text-xs text-slate-200 flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2"
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                  abaConfigAberta === 'mota' ? 'rotate-180 text-amber-400' : ''
+                }`}
+              />
+            </button>
+
+            {abaConfigAberta === 'mota' && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3.5">
+                {/* Sub-aba extensível para escolha do Logótipo */}
+                <div className="rounded-xl border border-slate-800 bg-slate-900/90 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setAbaLogotipoAberta((v) => !v)}
+                    className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-800/70"
                   >
-                    <div className="min-w-0">
-                      <div className="font-extrabold text-white truncate">{reg.nomeRegiao}</div>
-                      <div className="text-[11px] text-slate-400 truncate">
-                        {reg.nomeFicheiro} • {formatarTamanhoMB(reg.tamanhoBytes)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const restante = await removerRegiaoPMTiles(reg.id);
-                        setRegioesOffline(restante);
-                        setOfflineMapVersion((v) => v + 1);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[11px] font-extrabold text-rose-300 shrink-0"
-                    >
-                      Remover
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Opção 1: Importar região .pmtiles da pasta Ficheiros do iPhone */}
-            <div className="flex flex-col sm:flex-row gap-2">
-              <button
-                type="button"
-                onClick={() => pmtilesInputRef.current?.click()}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border-2 border-emerald-400 text-emerald-200 text-xs font-black flex items-center justify-center gap-1.5"
-              >
-                <span>📂 Adicionar Região da Pasta Ficheiros (.pmtiles)</span>
-              </button>
-            </div>
-
-            {/* Opção 2: Descarregar diretamente para o iPhone por link HTTPS */}
-            <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-2.5 space-y-2">
-              <div className="text-[11px] font-extrabold text-sky-300">
-                ⬇️ Descarregar Região Diretamente no iPhone (Link HTTPS .pmtiles):
-              </div>
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  value={urlDownloadDiretoPMTiles}
-                  onChange={(e) => setUrlDownloadDiretoPMTiles(e.target.value)}
-                  placeholder="https://.../andaluzia.pmtiles"
-                  className="flex-1 rounded-xl px-3 py-2 text-xs bg-slate-950 border border-slate-700 text-white"
-                />
-                <button
-                  type="button"
-                  disabled={Boolean(progressoDownloadPMTiles)}
-                  onClick={() => handleIniciarDownloadRegiaoPMTiles(urlDownloadDiretoPMTiles)}
-                  className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-black shrink-0"
-                >
-                  Descarregar
-                </button>
-              </div>
-            </div>
-
-            {/* Catálogo rápido de Regiões Ibéricas / França (guarda os teus links pessoais) */}
-            <details className="bg-slate-900/60 border border-slate-800 rounded-xl px-3 py-2">
-              <summary className="text-[11px] font-extrabold text-slate-300 cursor-pointer select-none">
-                🗺️ Catálogo Regional (Portugal, Andaluzia, Extremadura, Galiza, Sul de França)
-              </summary>
-              <div className="mt-2.5 space-y-2">
-                {REGIOES_IBERIA_PRESETS.map((preset) => {
-                  const jaInstalada = regioesOffline.some((r) => r.id === preset.id);
-                  const urlPreset = urlsCatalogoRegioes[preset.id] || '';
-                  return (
-                    <div
-                      key={preset.id}
-                      className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
-                            <span>{preset.nome}</span>
-                            <span className="text-[10px] font-bold text-slate-400">
-                              ({preset.tamanhoEstimado})
-                            </span>
-                            {jaInstalada && (
-                              <span className="text-[10px] font-black text-emerald-400">
-                                ✓ Instalada
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-400">{preset.descricao}</div>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <MotoBrandLogo marcaId={marcaMotaId} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-amber-300">
+                          Emblema / Marca da Mota
+                        </div>
+                        <div className="text-[11px] text-slate-300 truncate">
+                          Selecionado: <strong className="text-white">{marcaAtivaObj.nome}</strong>
                         </div>
                       </div>
-                      <div className="flex gap-1.5">
-                        <input
-                          type="url"
-                          value={urlPreset}
-                          onChange={(e) => {
-                            const atualizado = {
-                              ...urlsCatalogoRegioes,
-                              [preset.id]: e.target.value,
-                            };
-                            setUrlsCatalogoRegioes(atualizado);
-                            guardarUrlsCatalogoRegioes(atualizado);
-                          }}
-                          placeholder={`Link HTTPS de ${preset.id}.pmtiles`}
-                          className="flex-1 rounded-lg px-2.5 py-1.5 text-[11px] bg-slate-900 border border-slate-700 text-white"
-                        />
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-bold text-sky-300">
+                        {abaLogotipoAberta ? 'Fechar' : 'Alterar'}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-slate-400 transition-transform ${
+                          abaLogotipoAberta ? 'rotate-180 text-amber-300' : ''
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {abaLogotipoAberta && (
+                    <div className="p-3 pt-2 border-t border-slate-800 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] text-slate-400">
+                          Escolhe o logótipo apresentado no arranque e no painel:
+                        </span>
                         <button
                           type="button"
-                          disabled={!urlPreset.trim() || Boolean(progressoDownloadPMTiles)}
-                          onClick={() =>
-                            handleIniciarDownloadRegiaoPMTiles(urlPreset, preset.id, preset.nome)
-                          }
-                          className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-[11px] font-black shrink-0"
+                          onClick={() => {
+                            localStorage.setItem('motoatlas_marca_mota', marcaMotaId);
+                            setEcraAtivo('home');
+                            setMostrarSplash(true);
+                            setTimeout(() => setMostrarSplash(false), 1800);
+                          }}
+                          className="text-[11px] font-extrabold text-sky-300 underline shrink-0"
                         >
-                          Descarregar
+                          Pré-visualizar Splash
                         </button>
                       </div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate">
-                        Recorte PC: pmtiles extract &lt;build.pmtiles&gt; {preset.id}.pmtiles{' '}
-                        {preset.bboxCmd}
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-48 overflow-y-auto pr-1">
+                        {MARCAS_MOTA.map((marca) => {
+                          const selecionada = marcaMotaId === marca.id;
+                          return (
+                            <button
+                              key={marca.id}
+                              type="button"
+                              onClick={() => {
+                                setMarcaMotaId(marca.id);
+                                setAbaLogotipoAberta(false);
+                              }}
+                              className={`p-2 rounded-xl border-2 text-left flex items-center gap-2.5 transition-all ${
+                                selecionada
+                                  ? 'bg-slate-800 border-amber-400 shadow-md'
+                                  : 'bg-slate-950/70 border-slate-800 hover:border-slate-600'
+                              }`}
+                            >
+                              <MotoBrandLogo marcaId={marca.id} size="sm" />
+                              <span className="text-xs font-extrabold text-white truncate">
+                                {marca.nome}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </details>
-          </div>
+                  )}
+                </div>
 
-          {/* Aprendizagem Local de Hábitos de Condução (100% Offline) */}
-          <div className="bg-slate-950/80 border border-sky-500/40 rounded-2xl p-3 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4" />
-                <span>Memória & Hábitos de Condução (100% Local)</span>
-              </span>
-              {perfilHabitos.totalViagensAnalisadas > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setPerfilHabitos(limparPerfilHabitos())}
-                  className="text-[11px] font-bold text-rose-300 hover:text-rose-200 underline"
-                >
-                  Limpar memória
-                </button>
-              )}
-            </div>
+                {/* Dados da Máquina: Modelo e Matrícula */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Modelo da Mota
+                    </label>
+                    <input
+                      type="text"
+                      value={modeloMota}
+                      onChange={(e) => setModeloMota(e.target.value)}
+                      placeholder="Ex: CB500X, Africa Twin, NT1100..."
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Matrícula (Opcional)
+                    </label>
+                    <input
+                      type="text"
+                      value={matriculaMota}
+                      onChange={(e) => setMatriculaMota(e.target.value.toUpperCase())}
+                      placeholder="Ex: 00-AA-00"
+                      className="w-full rounded-xl px-3 py-2 text-sm uppercase"
+                    />
+                  </div>
+                </div>
 
-            {perfilHabitos.totalViagensAnalisadas > 0 ? (
-              <div className="space-y-1.5 text-xs text-slate-300">
-                <div className="flex flex-wrap gap-3">
+                {/* Depósito, Consumo Médio e Autonomia */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Depósito (Litros)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={4}
+                      max={40}
+                      value={capacidadeDepositoL}
+                      onChange={(e) => {
+                        const litros = Number(e.target.value);
+                        setCapacidadeDepositoL(litros);
+                        if (litros > 0 && consumoMedioL100 > 0) {
+                          setAutonomiaDepositoKm(Math.round((litros / consumoMedioL100) * 100));
+                        }
+                      }}
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Consumo (L/100km)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={1.5}
+                      max={15}
+                      value={consumoMedioL100}
+                      onChange={(e) => {
+                        const cons = Number(e.target.value);
+                        setConsumoMedioL100(cons);
+                        if (capacidadeDepositoL > 0 && cons > 0) {
+                          setAutonomiaDepositoKm(Math.round((capacidadeDepositoL / cons) * 100));
+                        }
+                      }}
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-amber-300">
+                      Autonomia Total (km)
+                    </label>
+                    <input
+                      type="number"
+                      min={80}
+                      max={700}
+                      value={autonomiaDepositoKm}
+                      onChange={(e) => setAutonomiaDepositoKm(Number(e.target.value))}
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-slate-300">
                   <span>
-                    Viagens analisadas: <strong className="text-white">{perfilHabitos.totalViagensAnalisadas}</strong>
+                    Autonomia estimada pelo consumo:{' '}
+                    <strong className="text-emerald-300">~{autonomiaCalculadaPorConsumo} km</strong>
                   </span>
                   <span>
-                    Distância acumulada: <strong className="text-emerald-300">{perfilHabitos.totalKmAnalisados} km</strong>
-                  </span>
-                  <span>
-                    Ritmo médio: <strong className="text-amber-300">{perfilHabitos.velocidadeCruzeiroGlobalKmh} km/h</strong>
+                    Corrente: <strong className="text-sky-300">{Math.round(kmDesdeLubrificacao)} / 600 km</strong>
                   </span>
                 </div>
-                {perfilHabitos.corredores.length > 0 && (
-                  <div className="text-[11px] text-slate-400">
-                    Corredores frequentes:{' '}
-                    <strong className="text-slate-200">
-                      {perfilHabitos.corredores
-                        .slice(0, 3)
-                        .map((c) => `${c.destinoChave} (${c.totalViagens}x)`)
-                        .join(' • ')}
-                    </strong>
-                  </div>
-                )}
               </div>
-            ) : (
-              <p className="text-[11px] text-slate-400">
-                A aplicação aprende automaticamente os teus corredores habituais, horários de viagem, tempos reais e travagens fortes a cada percurso concluído — tudo guardado apenas neste dispositivo.
-              </p>
             )}
           </div>
 
+          {/* ================================================================ */}
+          {/* ABA EXTENSÍVEL 2: CONDUTOR                                       */}
+          {/* ================================================================ */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAbaConfigAberta((prev) => (prev === 'condutor' ? null : 'condutor'))}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/80 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/50 flex items-center justify-center shrink-0">
+                  <User className="w-5 h-5 text-sky-400" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-white">Condutor</div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {nomeCondutor ? nomeCondutor : 'Perfil do Motociclista'} • Margem radar +{excessoVelocidade} km/h • Desvio {toleranciaDesvioMin} min
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                  abaConfigAberta === 'condutor' ? 'rotate-180 text-sky-400' : ''
+                }`}
+              />
+            </button>
+
+            {abaConfigAberta === 'condutor' && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Nome / Alcunha do Piloto
+                    </label>
+                    <input
+                      type="text"
+                      value={nomeCondutor}
+                      onChange={(e) => setNomeCondutor(e.target.value)}
+                      placeholder="Ex: Piloto MotoAtlas"
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Margem de Alerta Radar
+                    </label>
+                    <select
+                      value={excessoVelocidade}
+                      onChange={(e) => {
+                        const val = Number(e.target.value);
+                        setExcessoVelocidade(val);
+                        localStorage.setItem('excesso_velocidade_kmh', String(val));
+                      }}
+                      className="w-full rounded-xl px-3 py-2 text-sm font-extrabold"
+                    >
+                      <option value={0}>0 km/h (Rigoroso)</option>
+                      <option value={5}>+5 km/h</option>
+                      <option value={10}>+10 km/h</option>
+                      <option value={15}>+15 km/h</option>
+                      <option value={20}>+20 km/h</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-extrabold text-slate-200">
+                    Desvio máximo aceitável para evitar chuva/pontos negros: {toleranciaDesvioMin} min
+                  </label>
+                  <input
+                    type="range"
+                    min={5}
+                    max={45}
+                    step={5}
+                    value={toleranciaDesvioMin}
+                    onChange={(e) => setToleranciaDesvioMin(Number(e.target.value))}
+                    className="w-full accent-amber-500 h-8"
+                  />
+                </div>
+
+                {/* Aprendizagem Local de Hábitos de Condução (100% Offline) */}
+                <div className="bg-slate-900/90 border border-sky-500/40 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
+                      <Sparkles className="w-4 h-4" />
+                      <span>Memória & Hábitos de Condução (100% Local)</span>
+                    </span>
+                    {perfilHabitos.totalViagensAnalisadas > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setPerfilHabitos(limparPerfilHabitos())}
+                        className="text-[11px] font-bold text-rose-300 hover:text-rose-200 underline"
+                      >
+                        Limpar memória
+                      </button>
+                    )}
+                  </div>
+
+                  {perfilHabitos.totalViagensAnalisadas > 0 ? (
+                    <div className="space-y-1.5 text-xs text-slate-300">
+                      <div className="flex flex-wrap gap-3">
+                        <span>
+                          Viagens analisadas: <strong className="text-white">{perfilHabitos.totalViagensAnalisadas}</strong>
+                        </span>
+                        <span>
+                          Distância acumulada: <strong className="text-emerald-300">{perfilHabitos.totalKmAnalisados} km</strong>
+                        </span>
+                        <span>
+                          Ritmo médio: <strong className="text-amber-300">{perfilHabitos.velocidadeCruzeiroGlobalKmh} km/h</strong>
+                        </span>
+                      </div>
+                      {perfilHabitos.corredores.length > 0 && (
+                        <div className="text-[11px] text-slate-400">
+                          Corredores frequentes:{' '}
+                          <strong className="text-slate-200">
+                            {perfilHabitos.corredores
+                              .slice(0, 3)
+                              .map((c) => `${c.destinoChave} (${c.totalViagens}x)`)
+                              .join(' • ')}
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-slate-400">
+                      A aplicação aprende automaticamente os teus corredores habituais, horários de viagem, tempos reais e travagens fortes a cada percurso concluído — tudo guardado apenas neste dispositivo.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ================================================================ */}
+          {/* ABA EXTENSÍVEL 3: APLICAÇÃO                                      */}
+          {/* ================================================================ */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAbaConfigAberta((prev) => (prev === 'aplicacao' ? null : 'aplicacao'))}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/80 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-purple-500/20 border border-purple-400/50 flex items-center justify-center shrink-0">
+                  <Smartphone className="w-5 h-5 text-purple-300" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-white">Aplicação</div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    Vista {mapaModo3D ? '3D' : '2D'} • Ecrã Preto • Intercomunicador • Chaves API & Reposição
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                  abaConfigAberta === 'aplicacao' ? 'rotate-180 text-purple-300' : ''
+                }`}
+              />
+            </button>
+
+            {abaConfigAberta === 'aplicacao' && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3.5">
+                {/* Perspetiva 2D/3D */}
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2">
+                  <label className="text-xs font-extrabold uppercase text-sky-300 block">
+                    Perspetiva do Mapa de Navegação (2D / 3D)
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapaModo3D(true);
+                        localStorage.setItem('motoatlas_mapa_3d', 'true');
+                      }}
+                      className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
+                        mapaModo3D
+                          ? 'bg-sky-500/20 border-sky-400 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      Mapa 3D (Inclinação + Edifícios)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMapaModo3D(false);
+                        localStorage.setItem('motoatlas_mapa_3d', 'false');
+                      }}
+                      className={`py-2.5 px-3 rounded-xl border-2 text-xs font-extrabold transition-all ${
+                        !mapaModo3D
+                          ? 'bg-amber-500/20 border-amber-400 text-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      Mapa 2D (Vista Plana Clássica)
+                    </button>
+                  </div>
+                </div>
+
+                {/* Voz do Intercomunicador & Cor Néon do Ecrã Preto */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Voz do Copiloto / Intercomunicador (PT)
+                    </label>
+                    <div className="flex gap-2">
+                      <select
+                        value={vozPtUri}
+                        onChange={(e) => setVozPtUri(e.target.value)}
+                        className="flex-1 rounded-xl px-3 py-2 text-sm bg-slate-950 border border-slate-700 text-white"
+                      >
+                        <option value="">Voz Portuguesa Automática</option>
+                        {vozesPtDisponiveis.map((v) => (
+                          <option key={v.voiceURI} value={v.voiceURI}>
+                            {v.name} ({v.lang})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          falarComIntercom(
+                            'Teste de voz do MotoAtlas Solo. A duzentos metros, sair na segunda saída da rotunda.',
+                            true,
+                            vozPtUri
+                          )
+                        }
+                        className="px-3 py-2 rounded-xl bg-sky-500/20 border border-sky-400 text-sky-300 text-xs font-extrabold shrink-0"
+                      >
+                        Testar
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Cor dos Sinais no Ecrã Preto
+                    </label>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { id: 'amarelo_neon', nome: 'Amarelo', hex: '#fde047' },
+                        { id: 'verde_neon', nome: 'Verde', hex: '#4ade80' },
+                        { id: 'azul_neon', nome: 'Azul', hex: '#38bdf8' },
+                        { id: 'branco', nome: 'Branco', hex: '#ffffff' },
+                        { id: 'laranja_neon', nome: 'Laranja', hex: '#fb923c' },
+                      ].map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => setCorEcraPreto(c.id as any)}
+                          className={`py-2 px-1 rounded-xl border-2 flex flex-col items-center justify-center gap-1 transition-all ${
+                            corEcraPreto === c.id
+                              ? 'border-white bg-slate-800 scale-105'
+                              : 'border-slate-700 bg-slate-950 opacity-80'
+                          }`}
+                        >
+                          <span
+                            className="w-5 h-5 rounded-full border border-black/40 shadow"
+                            style={{ backgroundColor: c.hex }}
+                          />
+                          <span className="text-[10px] font-extrabold text-slate-200">{c.nome}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Chaves API (Gemini IA & TomTom Traffic) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      Google API Key (Copiloto IA + Pesquisa POI)
+                    </label>
+                    <input
+                      type="password"
+                      value={geminiKey}
+                      onChange={(e) => setGeminiKey(e.target.value)}
+                      placeholder="AIzaSy..."
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                    <p className="text-[10px] text-slate-400">
+                      Ativa a IA e a pesquisa de Pontos de Interesse Google (se Places API estiver ativa na chave).
+                    </p>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-slate-200">
+                      TomTom Traffic API Key (Trânsito Live)
+                    </label>
+                    <input
+                      type="password"
+                      value={tomtomKey}
+                      onChange={(e) => setTomtomKey(e.target.value)}
+                      placeholder="Chave developer.tomtom.com..."
+                      className="w-full rounded-xl px-3 py-2 text-sm"
+                    />
+                  </div>
+                </div>
+
+                {/* Zona Segura de Reinicialização Total da Aplicação */}
+                <div className="bg-rose-950/35 border border-rose-500/40 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold uppercase text-rose-300 flex items-center gap-1.5">
+                        <RefreshCw className="w-4 h-4" />
+                        <span>Reiniciar Aplicação (Repor de Fábrica)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        Apaga todas as preferências, atalhos, histórico de viagens, odómetro, radares pessoais e chaves API guardadas neste dispositivo.
+                      </p>
+                    </div>
+                    {!confirmarResetTotal && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmarResetTotal(true)}
+                        className="px-3 py-2 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/60 text-rose-200 font-extrabold text-xs shrink-0"
+                      >
+                        Reiniciar App...
+                      </button>
+                    )}
+                  </div>
+
+                  {confirmarResetTotal && (
+                    <div className="bg-slate-950/90 border border-rose-500 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="text-xs font-bold text-rose-200">
+                        Tens a certeza? Esta ação limpa todos os dados locais e reinicia a MotoAtlas do zero.
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmarResetTotal(false)}
+                          className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleReiniciarAplicacaoTotal}
+                          className="px-3.5 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-xs shadow-lg"
+                        >
+                          Confirmar e Limpar Tudo
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* ================================================================ */}
+          {/* ABA EXTENSÍVEL 4: MAPAS OFFLINE                                  */}
+          {/* ================================================================ */}
+          <div className="rounded-2xl border border-slate-800 bg-slate-950/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAbaConfigAberta((prev) => (prev === 'mapas' ? null : 'mapas'))}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-900/80 transition-colors"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center shrink-0">
+                  <MapIcon className="w-5 h-5 text-emerald-400" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-white flex items-center gap-2">
+                    <span>Mapas Offline</span>
+                    {regioesOffline.length > 0 && (
+                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400 text-emerald-300">
+                        {regioesOffline.length} {regioesOffline.length === 1 ? 'região' : 'regiões'}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-400 truncate">
+                    {regioesOffline.length > 0
+                      ? regioesOffline.map((r) => r.nomeRegiao).join(', ')
+                      : 'Gerir pacotes vetoriais .PMTiles (Portugal, Andaluzia, Galiza...)'}
+                  </div>
+                </div>
+              </div>
+              <ChevronDown
+                className={`w-5 h-5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                  abaConfigAberta === 'mapas' ? 'rotate-180 text-emerald-400' : ''
+                }`}
+              />
+            </button>
+
+            {abaConfigAberta === 'mapas' && (
+              <div className="px-4 pb-4 pt-2 border-t border-slate-800/80 space-y-3">
+                <input
+                  ref={pmtilesInputRef}
+                  type="file"
+                  accept=".pmtiles,application/octet-stream"
+                  onChange={handleImportarPMTiles}
+                  className="hidden"
+                />
+
+                {/* Barra de progresso de download/importação */}
+                {progressoDownloadPMTiles && (
+                  <div className="bg-slate-900 border border-amber-400/60 rounded-xl p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-amber-300">
+                        {progressoDownloadPMTiles.texto}
+                      </span>
+                      {abortDownloadPMTilesRef.current && (
+                        <button
+                          type="button"
+                          onClick={() => abortDownloadPMTilesRef.current?.abort()}
+                          className="text-[11px] font-extrabold text-rose-300 underline shrink-0"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </div>
+                    {progressoDownloadPMTiles.percentagem !== null && (
+                      <div className="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 transition-all duration-200"
+                          style={{ width: `${progressoDownloadPMTiles.percentagem}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Lista de Regiões já guardadas no iPhone */}
+                {regioesOffline.length > 0 ? (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-extrabold uppercase text-slate-400">
+                      Mapas offline guardados no dispositivo (troca automática por GPS):
+                    </div>
+                    {regioesOffline.map((reg) => (
+                      <div
+                        key={reg.id}
+                        className="text-xs text-slate-200 flex items-center justify-between gap-2 bg-slate-900/90 border border-slate-700 rounded-xl px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-white truncate">{reg.nomeRegiao}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {reg.nomeFicheiro} • {formatarTamanhoMB(reg.tamanhoBytes)}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const restante = await removerRegiaoPMTiles(reg.id);
+                            setRegioesOffline(restante);
+                            setOfflineMapVersion((v) => v + 1);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 border border-rose-500/50 text-[11px] font-extrabold text-rose-300 shrink-0"
+                        >
+                          Remover
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-slate-400 bg-slate-900/70 border border-slate-800 rounded-xl p-3">
+                    Ainda não tens nenhum mapa vetorial <strong className="text-slate-200">.pmtiles</strong> guardado offline. Importa da pasta Ficheiros ou descarrega abaixo.
+                  </div>
+                )}
+
+                {/* Opção 1: Importar região .pmtiles da pasta Ficheiros do iPhone */}
+                <button
+                  type="button"
+                  onClick={() => pmtilesInputRef.current?.click()}
+                  className="w-full py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border-2 border-emerald-400 text-emerald-200 text-xs font-black flex items-center justify-center gap-1.5"
+                >
+                  <span>📂 Adicionar Região da Pasta Ficheiros (.pmtiles)</span>
+                </button>
+
+                {/* Opção 2: Descarregar diretamente para o iPhone por link HTTPS */}
+                <div className="bg-slate-900/75 border border-slate-800 rounded-xl p-2.5 space-y-2">
+                  <div className="text-[11px] font-extrabold text-sky-300">
+                    ⬇️ Descarregar Região Diretamente no iPhone (Link HTTPS .pmtiles):
+                  </div>
+                  <div className="flex gap-2">
+                    <input
+                      type="url"
+                      value={urlDownloadDiretoPMTiles}
+                      onChange={(e) => setUrlDownloadDiretoPMTiles(e.target.value)}
+                      placeholder="https://.../andaluzia.pmtiles"
+                      className="flex-1 rounded-xl px-3 py-2 text-xs bg-slate-950 border border-slate-700 text-white"
+                    />
+                    <button
+                      type="button"
+                      disabled={Boolean(progressoDownloadPMTiles)}
+                      onClick={() => handleIniciarDownloadRegiaoPMTiles(urlDownloadDiretoPMTiles)}
+                      className="px-3.5 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-black shrink-0"
+                    >
+                      Descarregar
+                    </button>
+                  </div>
+                </div>
+
+                {/* Catálogo rápido de Regiões Ibéricas / França */}
+                <details className="bg-slate-900/60 border border-slate-800 rounded-xl px-3 py-2">
+                  <summary className="text-[11px] font-extrabold text-slate-300 cursor-pointer select-none">
+                    🗺️ Catálogo Regional (Portugal, Andaluzia, Extremadura, Galiza, Sul de França)
+                  </summary>
+                  <div className="mt-2.5 space-y-2">
+                    {REGIOES_IBERIA_PRESETS.map((preset) => {
+                      const jaInstalada = regioesOffline.some((r) => r.id === preset.id);
+                      const urlPreset = urlsCatalogoRegioes[preset.id] || '';
+                      return (
+                        <div
+                          key={preset.id}
+                          className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-extrabold text-white flex items-center gap-1.5">
+                                <span>{preset.nome}</span>
+                                <span className="text-[10px] font-bold text-slate-400">
+                                  ({preset.tamanhoEstimado})
+                                </span>
+                                {jaInstalada && (
+                                  <span className="text-[10px] font-black text-emerald-400">
+                                    ✓ Instalada
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-400">{preset.descricao}</div>
+                            </div>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="url"
+                              value={urlPreset}
+                              onChange={(e) => {
+                                const atualizado = {
+                                  ...urlsCatalogoRegioes,
+                                  [preset.id]: e.target.value,
+                                };
+                                setUrlsCatalogoRegioes(atualizado);
+                                guardarUrlsCatalogoRegioes(atualizado);
+                              }}
+                              placeholder={`Link HTTPS de ${preset.id}.pmtiles`}
+                              className="flex-1 rounded-lg px-2.5 py-1.5 text-[11px] bg-slate-900 border border-slate-700 text-white"
+                            />
+                            <button
+                              type="button"
+                              disabled={!urlPreset.trim() || Boolean(progressoDownloadPMTiles)}
+                              onClick={() =>
+                                handleIniciarDownloadRegiaoPMTiles(urlPreset, preset.id, preset.nome)
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-[11px] font-black shrink-0"
+                            >
+                              Descarregar
+                            </button>
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono truncate">
+                            Recorte PC: pmtiles extract &lt;build.pmtiles&gt; {preset.id}.pmtiles{' '}
+                            {preset.bboxCmd}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
+              </div>
+            )}
+          </div>
+
+          {/* Botões de Ação do Rodapé */}
           <div className="flex justify-end gap-3 pt-2">
             <button
               type="button"
-              onClick={() => setEcraAtivo('home')}
-              className="px-5 py-3 rounded-xl text-sm font-bold bg-slate-800 text-slate-200 min-h-[48px]"
+              onClick={() => {
+                setConfirmarResetTotal(false);
+                setEcraAtivo('home');
+              }}
+              className="px-5 py-3 rounded-xl text-sm font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 min-h-[48px]"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 text-slate-950 min-h-[48px]"
+              className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
             >
-              Guardar (v2.2.2)
+              Guardar (v2.3.1)
             </button>
           </div>
         </form>

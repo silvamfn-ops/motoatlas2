@@ -17,6 +17,13 @@ export interface LocalPonto {
   subtitulo?: string;
   lat: number;
   lng: number;
+  fonte?: 'google' | 'osm';
+  categoria?: string;
+}
+
+export interface OpcoesPesquisaLocal {
+  googleApiKey?: string;
+  posicaoAtual?: { lat: number; lng: number } | null;
 }
 
 export interface FaixaVia {
@@ -46,25 +53,105 @@ export interface RotaCompleta extends RotaCandidata {
   nivelTransito: 'livre' | 'moderado' | 'lento' | 'parado';
 }
 
-export async function pesquisarLocal(query: string): Promise<LocalPonto[]> {
-  if (!query || query.trim().length < 2) return [];
-  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
-    query
-  )}&limit=6&addressdetails=1`;
-  const res = await fetch(url, {
-    headers: { 'Accept-Language': 'pt-PT,pt' },
-  });
-  if (!res.ok) return [];
-  const data = await res.json();
-  return data.map((item: any) => {
-    const partes = item.display_name.split(',');
-    return {
-      nome: partes[0].trim(),
-      subtitulo: partes.slice(1, 4).join(', ').trim(),
-      lat: parseFloat(item.lat),
-      lng: parseFloat(item.lon),
+async function pesquisarGooglePlacesPOI(
+  query: string,
+  googleApiKey: string,
+  posicaoAtual?: { lat: number; lng: number } | null
+): Promise<LocalPonto[]> {
+  if (!googleApiKey.trim()) return [];
+  try {
+    const bodyPayload: Record<string, any> = {
+      textQuery: query.trim(),
+      languageCode: 'pt-PT',
+      maxResultCount: 6,
     };
-  });
+
+    if (posicaoAtual && Number.isFinite(posicaoAtual.lat) && Number.isFinite(posicaoAtual.lng)) {
+      bodyPayload.locationBias = {
+        circle: {
+          center: {
+            latitude: posicaoAtual.lat,
+            longitude: posicaoAtual.lng,
+          },
+          radius: 50000.0,
+        },
+      };
+    }
+
+    const res = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': googleApiKey.trim(),
+        'X-Goog-FieldMask':
+          'places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName',
+      },
+      body: JSON.stringify(bodyPayload),
+    });
+
+    if (!res.ok) return [];
+    const data = await res.json();
+    const places = Array.isArray(data?.places) ? data.places : [];
+
+    return places
+      .filter((p: any) => p?.location && typeof p.location.latitude === 'number')
+      .map((p: any) => ({
+        nome: p.displayName?.text || query.trim(),
+        subtitulo: p.formattedAddress || '',
+        lat: p.location.latitude,
+        lng: p.location.longitude,
+        fonte: 'google' as const,
+        categoria: p.primaryTypeDisplayName?.text || undefined,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+async function pesquisarNominatimOSM(query: string): Promise<LocalPonto[]> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
+      query
+    )}&limit=6&addressdetails=1`;
+    const res = await fetch(url, {
+      headers: { 'Accept-Language': 'pt-PT,pt' },
+    });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return data.map((item: any) => {
+      const partes = item.display_name.split(',');
+      return {
+        nome: partes[0].trim(),
+        subtitulo: partes.slice(1, 4).join(', ').trim(),
+        lat: parseFloat(item.lat),
+        lng: parseFloat(item.lon),
+        fonte: 'osm' as const,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function pesquisarLocal(
+  query: string,
+  opcoes?: OpcoesPesquisaLocal
+): Promise<LocalPonto[]> {
+  if (!query || query.trim().length < 2) return [];
+
+  const chaveGoogle = opcoes?.googleApiKey?.trim() || '';
+  if (chaveGoogle) {
+    const resultadosGoogle = await pesquisarGooglePlacesPOI(
+      query,
+      chaveGoogle,
+      opcoes?.posicaoAtual
+    );
+    if (resultadosGoogle.length > 0) {
+      return resultadosGoogle;
+    }
+  }
+
+  return pesquisarNominatimOSM(query);
 }
 
 export function isManobraRotunda(type?: string, modifier?: string): boolean {
