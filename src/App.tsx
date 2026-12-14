@@ -622,9 +622,23 @@ export default function App() {
         const formatarTextoManobra = (p: typeof passoCorrente, distM: number) => {
           const alvoVia =
             p.rua && p.rua !== 'Via sem nome' ? ` para ${p.rua}` : '';
+          const ehRotunda = isManobraRotunda(p.tipoManobra, p.modificador);
+
+          // À entrada imediata da manobra (<= 70m): instrução direta e curta, sem repetir distância nem "na rotunda"
           if (distM <= 70) {
+            if (ehRotunda) {
+              if (typeof p.saidaRotunda === 'number' && p.saidaRotunda > 0) {
+                return `Saia na ${p.saidaRotunda}.ª saída${alvoVia}.`;
+              }
+              const instrCurta = p.instrucao
+                .replace(/^na rotunda,?\s*/i, '')
+                .replace(/^sair/i, 'saia');
+              return `${instrCurta.charAt(0).toUpperCase()}${instrCurta.slice(1)}${alvoVia}.`;
+            }
             return `Agora, ${p.instrucao}${alvoVia}.`;
           }
+
+          // Pré-aviso com distância (ex.: 200m / 300m): mantém contexto completo
           const distArredondada =
             distM >= 1000
               ? formatarDistanciaVoz(distM)
@@ -3549,7 +3563,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.6.0)
+                Guardar (v2.6.1)
               </button>
             </div>
           </div>
@@ -3673,7 +3687,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.6.0)
+                  Guardar (v2.6.1)
                 </button>
               </div>
             </div>
