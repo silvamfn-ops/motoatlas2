@@ -946,19 +946,20 @@ export const FreeRideView: React.FC<MapViewProps> = ({
 
     if (!motoMarkerRef.current) {
       const el = document.createElement('div');
-      el.style.cssText = 'width:40px;height:40px;display:flex;align-items:center;justify-content:center;';
-      el.style.cssText = 'width:46px;height:46px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 8px rgba(2,6,23,0.65));';
+      el.style.cssText =
+        'width:56px;height:56px;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:35;filter:drop-shadow(0 6px 12px rgba(2,6,23,0.82));';
       el.innerHTML = `
-        <svg viewBox="0 0 46 46" width="46" height="46">
-          <circle cx="23" cy="23" r="19" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
-          <polygon points="23,9 33,31 23,25.5 13,31" fill="#0284c7"/>
+        <svg viewBox="0 0 56 56" width="56" height="56" style="overflow:visible;">
+          <circle cx="28" cy="28" r="24" fill="#ffffff" stroke="#0284c7" stroke-width="3"/>
+          <polygon points="28,10 40,38 28,31.5 16,38" fill="#0284c7" stroke="#0369a1" stroke-width="1.2" stroke-linejoin="round"/>
         </svg>
       `;
 
       motoMarkerRef.current = new maplibregl.Marker({
         element: el,
+        anchor: 'center',
         rotationAlignment: 'map',
-        pitchAlignment: 'map',
+        pitchAlignment: 'viewport',
       })
         .setLngLat([posicaoMoto.lng, posicaoMoto.lat])
         .setRotation(safeHeading)

@@ -1142,7 +1142,7 @@ export default function App() {
       pontosGravacaoRef.current,
       inicioGravacaoTsRef.current
     );
-    if (viagem && viagem.distanciaKm >= 0.2) {
+    if (viagem && viagem.distanciaKm > 1) {
       setViagensGravadas((prev) => [viagem, ...prev].slice(0, 20));
       const viaResumo = rotaSelecionada?.resumo || infoViaLivre?.nomeVia;
       const novoPerfil = registarViagemNosHabitos(viagem, viaResumo);
@@ -1154,7 +1154,7 @@ export default function App() {
       }
     }
     pontosGravacaoRef.current = [];
-    return viagem && viagem.distanciaKm >= 0.2 ? viagem : null;
+    return viagem && viagem.distanciaKm > 1 ? viagem : null;
   };
 
   const handleMarcarRadarPessoal = () => {
@@ -1820,16 +1820,16 @@ export default function App() {
     };
 
     return (
-      <div className="fixed inset-0 z-[6000] bg-slate-950/95 backdrop-blur-md text-white p-4 sm:p-6 flex items-center justify-center overflow-y-auto select-none">
-        <div className="w-full max-w-lg bg-slate-900 border-2 border-emerald-400/70 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-5">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+      <div className="fixed inset-0 z-[6000] bg-slate-950/95 backdrop-blur-md text-white p-3 sm:p-5 landscape:p-2.5 flex items-center justify-center overflow-y-auto select-none">
+        <div className="w-full max-w-lg landscape:max-w-3xl bg-slate-900 border-2 border-emerald-400/70 rounded-3xl landscape:rounded-2xl p-4 sm:p-6 landscape:p-3 shadow-2xl space-y-4 landscape:space-y-2">
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <MotoBrandLogo marcaId={marcaMotaId} size="sm" />
               <div className="min-w-0">
-                <div className="text-[11px] font-black uppercase tracking-wider text-emerald-400">
+                <div className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-emerald-400">
                   Resumo Pós-Viagem Concluída
                 </div>
-                <h2 className="text-base sm:text-lg font-black text-white truncate">
+                <h2 className="text-sm sm:text-lg landscape:text-sm font-black text-white truncate">
                   {viagem.nome}
                 </h2>
               </div>
@@ -1837,151 +1837,153 @@ export default function App() {
             <button
               type="button"
               onClick={fecharResumo}
-              className="w-10 h-10 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-300 shrink-0"
+              className="w-9 h-9 landscape:w-8 landscape:h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 flex items-center justify-center text-slate-300 shrink-0"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-center">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Distância Percorrida
+          <div className="grid grid-cols-2 landscape:grid-cols-4 gap-2.5 landscape:gap-2">
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl landscape:rounded-xl p-3 landscape:p-2 text-center">
+              <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Distância
               </div>
-              <div className="text-3xl sm:text-4xl font-black text-emerald-400 mt-1">
-                {viagem.distanciaKm} <span className="text-sm font-bold text-slate-400">km</span>
+              <div className="text-2xl sm:text-3xl landscape:text-xl font-black text-emerald-400 mt-0.5">
+                {viagem.distanciaKm} <span className="text-xs font-bold text-slate-400">km</span>
               </div>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-center">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Duração Total
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl landscape:rounded-xl p-3 landscape:p-2 text-center">
+              <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Duração
               </div>
-              <div className="text-3xl sm:text-4xl font-black text-sky-400 mt-1">
+              <div className="text-2xl sm:text-3xl landscape:text-xl font-black text-sky-400 mt-0.5">
                 {duracaoFormatada}
               </div>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-center">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Velocidade Média / Máx
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl landscape:rounded-xl p-3 landscape:p-2 text-center">
+              <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Média / Máx
               </div>
-              <div className="text-xl sm:text-2xl font-black text-white mt-1">
-                {viagem.velocidadeMediaKmh} <span className="text-xs text-slate-400">km/h</span>
-                <span className="text-slate-600 mx-1.5">/</span>
+              <div className="text-lg sm:text-2xl landscape:text-lg font-black text-white mt-0.5">
+                {viagem.velocidadeMediaKmh} <span className="text-[11px] text-slate-400">km/h</span>
+                <span className="text-slate-600 mx-1">/</span>
                 <span className="text-amber-400">{viagem.velocidadeMaxKmh}</span>
               </div>
             </div>
 
-            <div className="bg-slate-950 border border-slate-800 rounded-2xl p-3.5 text-center">
-              <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                Altitude Máxima
+            <div className="bg-slate-950 border border-slate-800 rounded-2xl landscape:rounded-xl p-3 landscape:p-2 text-center">
+              <div className="text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                Altitude Máx
               </div>
-              <div className="text-2xl sm:text-3xl font-black text-purple-300 mt-1">
+              <div className="text-xl sm:text-2xl landscape:text-lg font-black text-purple-300 mt-0.5">
                 {viagem.altitudeMaxM !== null ? `${viagem.altitudeMaxM} m` : '--'}
               </div>
             </div>
           </div>
 
-          <div className="bg-slate-950/70 border border-slate-800 rounded-2xl px-3.5 py-2.5 flex items-center justify-between text-xs text-slate-300">
-            <span>Pontos GPS gravados: <strong className="text-white">{viagem.pontos.length}</strong></span>
-            <span>Guardado no Diário de Bordo</span>
-          </div>
+          <div className={`grid grid-cols-1 ${destinoViagem ? 'landscape:grid-cols-2' : ''} gap-2`}>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl landscape:rounded-xl px-3 py-2 landscape:py-1.5 flex items-center justify-between text-xs landscape:text-[11px] text-slate-300">
+              <span>Pontos GPS: <strong className="text-white">{viagem.pontos.length}</strong></span>
+              <span className="text-emerald-400 font-bold">✓ Diário de Bordo</span>
+            </div>
 
-          {destinoViagem && (
-            <div className="bg-amber-950/35 border border-amber-500/45 rounded-2xl p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
-                    Destino Alcançado
+            {destinoViagem && (
+              <div className="bg-amber-950/35 border border-amber-500/45 rounded-2xl landscape:rounded-xl px-3 py-2 landscape:py-1.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-[9px] font-black uppercase tracking-wider text-amber-300">
+                      Destino Alcançado
+                    </div>
+                    <div className="text-xs landscape:text-[11px] font-bold text-white truncate">{destinoViagem.nome}</div>
                   </div>
-                  <div className="text-xs font-bold text-white truncate">{destinoViagem.nome}</div>
-                </div>
-                {destinoJaFavorito ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setLocaisSalvos((prev) =>
-                        prev.filter(
-                          (l) =>
-                            !(
-                              Math.abs(l.lat - destinoViagem.lat) < 0.0008 &&
-                              Math.abs(l.lng - destinoViagem.lng) < 0.0008
-                            )
+                  {destinoJaFavorito ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLocaisSalvos((prev) =>
+                          prev.filter(
+                            (l) =>
+                              !(
+                                Math.abs(l.lat - destinoViagem.lat) < 0.0008 &&
+                                Math.abs(l.lng - destinoViagem.lng) < 0.0008
+                              )
+                          )
                         )
-                      )
-                    }
-                    className="h-9 px-3 rounded-xl bg-amber-500/25 border border-amber-400 text-amber-300 font-extrabold text-xs flex items-center gap-1.5 shrink-0"
-                  >
-                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
-                    <span>Nos Favoritos</span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNomeFavoritoChegada(destinoViagem.nome);
-                      setEditandoFavoritoChegada((v) => !v);
+                      }
+                      className="h-8 px-2.5 rounded-xl bg-amber-500/25 border border-amber-400 text-amber-300 font-extrabold text-[11px] flex items-center gap-1 shrink-0"
+                    >
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      <span>Favorito</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNomeFavoritoChegada(destinoViagem.nome);
+                        setEditandoFavoritoChegada((v) => !v);
+                      }}
+                      className="h-8 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] flex items-center gap-1 shrink-0 shadow"
+                    >
+                      <Star className="w-3.5 h-3.5" />
+                      <span>Guardar Favorito</span>
+                    </button>
+                  )}
+                </div>
+
+                {editandoFavoritoChegada && !destinoJaFavorito && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const nomeFinal = nomeFavoritoChegada.trim() || destinoViagem.nome;
+                      setLocaisSalvos((prev) => [
+                        {
+                          ...destinoViagem,
+                          nome: nomeFinal,
+                          subtitulo:
+                            destinoViagem.subtitulo ||
+                            `${destinoViagem.lat.toFixed(4)}, ${destinoViagem.lng.toFixed(4)}`,
+                        },
+                        ...prev,
+                      ]);
+                      setEditandoFavoritoChegada(false);
                     }}
-                    className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 shadow"
+                    className="flex items-center gap-1.5"
                   >
-                    <Star className="w-3.5 h-3.5" />
-                    <span>Guardar Favorito</span>
-                  </button>
+                    <input
+                      type="text"
+                      value={nomeFavoritoChegada}
+                      onChange={(e) => setNomeFavoritoChegada(e.target.value)}
+                      placeholder="Nome do favorito (ex: Casa, Hotel...)"
+                      className="flex-1 min-w-0 !min-h-[32px] !py-1 !px-2 !text-xs rounded-lg"
+                    />
+                    <button
+                      type="submit"
+                      className="h-8 px-2.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0"
+                    >
+                      OK
+                    </button>
+                  </form>
                 )}
               </div>
+            )}
+          </div>
 
-              {editandoFavoritoChegada && !destinoJaFavorito && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const nomeFinal = nomeFavoritoChegada.trim() || destinoViagem.nome;
-                    setLocaisSalvos((prev) => [
-                      {
-                        ...destinoViagem,
-                        nome: nomeFinal,
-                        subtitulo:
-                          destinoViagem.subtitulo ||
-                          `${destinoViagem.lat.toFixed(4)}, ${destinoViagem.lng.toFixed(4)}`,
-                      },
-                      ...prev,
-                    ]);
-                    setEditandoFavoritoChegada(false);
-                  }}
-                  className="flex items-center gap-2 pt-1"
-                >
-                  <input
-                    type="text"
-                    value={nomeFavoritoChegada}
-                    onChange={(e) => setNomeFavoritoChegada(e.target.value)}
-                    placeholder="Nome do favorito (ex: Casa, Hotel...)"
-                    className="flex-1 min-w-0 !min-h-[38px] !py-1.5 !px-2.5 !text-xs rounded-xl"
-                  />
-                  <button
-                    type="submit"
-                    className="h-9 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0"
-                  >
-                    Confirmar
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+          <div className="grid grid-cols-2 gap-2.5 landscape:gap-2">
             <button
               type="button"
               onClick={exportarELimparResumo}
-              className="h-12 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform"
+              className="h-11 landscape:h-9 px-3 rounded-2xl landscape:rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm landscape:text-xs flex items-center justify-center gap-1.5 shadow-lg active:scale-95 transition-transform"
             >
-              <Download className="w-4 h-4" />
-              <span>Exportar .GPX Agora</span>
+              <Download className="w-4 h-4 landscape:w-3.5 landscape:h-3.5" />
+              <span>Exportar .GPX</span>
             </button>
 
             <button
               type="button"
               onClick={fecharResumo}
-              className="h-12 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-95 transition-transform"
+              className="h-11 landscape:h-9 px-3 rounded-2xl landscape:rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-white font-extrabold text-xs sm:text-sm landscape:text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-transform"
             >
               <span>{encerrarDepois ? 'Concluir & Encerrar' : 'Continuar'}</span>
             </button>
@@ -3563,7 +3565,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.6.1)
+                Guardar (v2.6.2)
               </button>
             </div>
           </div>
@@ -3687,7 +3689,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.6.1)
+                  Guardar (v2.6.2)
                 </button>
               </div>
             </div>

@@ -184,22 +184,37 @@ export async function avaliarRotasComIA(
         )
           ? -6
           : 0;
+        const minDist = Math.max(1, rotaMaisRapida.distanciaKm);
+        const minTempo = Math.max(1, rotaMaisRapida.tempoEstimadoMin);
+        const desvioExcessivoA =
+          a.distancia_km > minDist * 1.3 || a.tempo_estimado_min > minTempo * 1.35 ? 25 : 0;
+        const desvioExcessivoB =
+          b.distancia_km > minDist * 1.3 || b.tempo_estimado_min > minTempo * 1.35 ? 25 : 0;
+        const penSinuosaA = a.id === 'rota_sinuosa' ? 8 : 0;
+        const penSinuosaB = b.id === 'rota_sinuosa' ? 8 : 0;
+
         const scoreA =
           a.tempo_estimado_min +
+          a.distancia_km * 0.45 +
           bonusHabitoA +
+          desvioExcessivoA +
+          penSinuosaA +
           (temCorteA ? 180 : 0) +
-          a.incidentes.length * 10 +
-          chuvaA * 15 +
-          (ventoMaxA > 40 ? 20 : 0) +
-          a.pontos_negros_ansr * 4;
+          a.atraso_transito_min * 1.4 +
+          (chuvaA > 2 ? chuvaA * 10 : 0) +
+          (ventoMaxA > 45 ? 18 : 0) +
+          Math.min(2, a.pontos_negros_ansr) * 1.5;
         const scoreB =
           b.tempo_estimado_min +
+          b.distancia_km * 0.45 +
           bonusHabitoB +
+          desvioExcessivoB +
+          penSinuosaB +
           (temCorteB ? 180 : 0) +
-          b.incidentes.length * 10 +
-          chuvaB * 15 +
-          (ventoMaxB > 40 ? 20 : 0) +
-          b.pontos_negros_ansr * 4;
+          b.atraso_transito_min * 1.4 +
+          (chuvaB > 2 ? chuvaB * 10 : 0) +
+          (ventoMaxB > 45 ? 18 : 0) +
+          Math.min(2, b.pontos_negros_ansr) * 1.5;
         return scoreA - scoreB;
       })[0] || rotasEnriquecidas[0];
 
@@ -235,12 +250,13 @@ export async function avaliarRotasComIA(
   const tolerancia = opcoes?.toleranciaDesvioMinutos ?? 20;
 
   const systemPrompt = `És um copiloto especialista em navegação e segurança rodoviária para motociclistas (${veiculo}) em Portugal e Espanha.
-Analisa as rotas candidatas fornecidas e escolhe a melhor opção equilibrando trânsito em tempo real (incidentes, acidentes, engarrafamentos, cortes de estrada e atraso_transito_min), sinuosidade (indice_sinuosidade), pontos negros de sinistralidade ANSR e condições meteorológicas previstas.
+Analisa as rotas candidatas fornecidas e escolhe o percurso MAIS EFICAZ, DIRETO E LÓGICO, evitando desvios desnecessários por ruas secundárias quando a via principal está transitável.
 Regras:
-1. NUNCA escolhas uma rota com estrada cortada/fechada se existir alternativa transitável.
-2. Evita acidentes graves, engarrafamentos severos, chuva intensa >3mm/h, vento forte >40km/h e zonas com vários pontos negros ANSR, desde que o desvio esteja dentro da tolerância (${tolerancia} min) face à rota mais rápida.
-3. Menciona explicitamente na justificacao qualquer acidente, corte de via ou atraso de trânsito relevante.
-4. Responde ESTRITAMENTE em JSON válido:
+1. Prioriza sempre a rota mais rápida e direta (menor tempo_estimado_min e distancia_km coerente). NUNCA escolhas a rota sinuosa/turística ('rota_sinuosa') nem um desvio longo (>25% mais km ou >25% mais tempo) se a rota principal não tiver cortes nem engarrafamentos severos.
+2. NUNCA escolhas uma rota com estrada cortada/fechada se existir alternativa transitável.
+3. Só desvies da rota mais direta/lógica se houver corte de estrada, acidente grave, engarrafamento significativo (>8 min de atraso), chuva intensa (>3mm/h) ou vento forte (>45km/h), respeitando a tolerância máxima de ${tolerancia} min. Não penalizes vias principais (IC/IP/Autoestradas) apenas por terem pontos negros ANSR habituais.
+4. Menciona explicitamente na justificacao qualquer acidente, corte de via ou atraso de trânsito relevante.
+5. Responde ESTRITAMENTE em JSON válido:
 {
   "rota_escolhida_id": "string",
   "etiqueta_curta": "string (max 38 caracteres)",
