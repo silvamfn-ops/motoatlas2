@@ -119,6 +119,7 @@ import {
   resumirTelemetria,
   ViagemGravada,
 } from './services/telemetryService';
+export type { PontoTelemetria, ViagemGravada };
 
 const LOCAIS_INICIAIS: LocalPonto[] = [
   {
