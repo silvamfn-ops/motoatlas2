@@ -1,102 +1,132 @@
-import { RadarSINCRO } from '../data/radaresPT';
+import { executarQueryOverpass } from './overpassClient';
 
 export interface InfoViaAtual {
-  nomeVia: string;
-  limiteKmh: number;
-  tipoEstrada: string;
+  nome: string;
+  referencia?: string;
+  limiteVelocidade?: number;
+  tipoVia?: string;
+  superficie?: string;
+  iluminacao?: boolean;
 }
 
-function estimarLimitePorTipoHighway(highway?: string): number {
-  if (!highway) return 50;
-  if (highway === 'motorway' || highway === 'motorway_link') return 120;
-  if (highway === 'trunk' || highway === 'trunk_link') return 100;
-  if (highway === 'primary' || highway === 'secondary') return 90;
-  if (highway === 'tertiary' || highway === 'unclassified') return 70;
-  return 50;
+export interface RadarOSM {
+  id: string;
+  lat: number;
+  lng: number;
+  limiteVelocidade?: number;
+  direcao?: string;
 }
 
-export async function obterInfoViaAtualOSM(lat: number, lng: number): Promise<InfoViaAtual | null> {
-  const query = `[out:json][timeout:6];way(around:45,${lat.toFixed(5)},${lng.toFixed(5)})["highway"~"motorway|trunk|primary|secondary|tertiary|residential|unclassified"];out body 3;`;
-  try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: query,
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const ways = data.elements || [];
-    if (ways.length === 0) return null;
+interface OverpassElement {
+  id: number;
+  type: 'node' | 'way' | 'relation';
+  lat?: number;
+  lon?: number;
+  tags?: Record<string, string>;
+}
 
-    // Prioriza vias com ref ou maxspeed definido
-    const best =
-      ways.find((w: any) => w.tags?.maxspeed && (w.tags?.ref || w.tags?.name)) ||
-      ways.find((w: any) => w.tags?.ref || w.tags?.name) ||
-      ways[0];
+interface OverpassResponse {
+  elements?: OverpassElement[];
+}
 
-    const tags = best.tags || {};
-    const nomeVia = tags.ref
-      ? tags.name
-        ? `${tags.ref} (${tags.name})`
-        : tags.ref
-      : tags.name || 'Via Local';
+function calcularDistanciaMetros(
+  lat1: number,
+  lon1: number,
+  lat2: number,
+  lon2: number
+): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
 
-    let limiteKmh = estimarLimitePorTipoHighway(tags.highway);
-    if (tags.maxspeed) {
-      const parsed = parseInt(String(tags.maxspeed).replace(/\D/g, ''), 10);
-      if (!Number.isNaN(parsed) && parsed >= 20 && parsed <= 130) {
-        limiteKmh = parsed;
-      }
-    }
+function parseMaxSpeed(raw?: string): number | undefined {
+  if (!raw) return undefined;
+  const match = raw.match(/(\d+)/);
+  if (!match) return undefined;
+  const valor = parseInt(match[1], 10);
+  if (raw.toLowerCase().includes('mph')) {
+    return Math.round(valor * 1.60934);
+  }
+  return isNaN(valor) ? undefined : valor;
+}
 
-    return {
-      nomeVia,
-      limiteKmh,
-      tipoEstrada: tags.highway || 'road',
-    };
-  } catch {
+/**
+ * Obtém o nome da estrada, código (ex: N2, A2, IC1) e limite de velocidade
+ * para a posição GPS atual no modo Free Ride.
+ */
+export async function obterInfoViaAtualOSM(
+  lat: number,
+  lng: number,
+  raioMetros = 35
+): Promise<InfoViaAtual | null> {
+  const query = `
+    [out:json][timeout:6];
+    way(around:${raioMetros},${lat},${lng})["highway"~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street)$"];
+    out tags 5;
+  `;
+
+  const dados = await executarQueryOverpass<OverpassResponse>(query, 6500);
+  if (!dados?.elements || dados.elements.length === 0) {
     return null;
   }
+
+  const viaPrincipal =
+    dados.elements.find((el) => el.tags?.ref || el.tags?.name) ||
+    dados.elements[0];
+
+  const tags = viaPrincipal.tags || {};
+  const referencia = tags.ref;
+  const nome = tags.name || referencia || 'Estrada sem nome';
+
+  return {
+    nome,
+    referencia,
+    limiteVelocidade: parseMaxSpeed(tags.maxspeed),
+    tipoVia: tags.highway,
+    superficie: tags.surface,
+    iluminacao: tags.lit === 'yes',
+  };
 }
 
+/**
+ * Procura radares fixos de velocidade mapeados no OpenStreetMap num raio em torno da mota.
+ */
 export async function procurarRadaresEmRaioOSM(
   lat: number,
   lng: number,
-  raioMetros: number = 15000
-): Promise<RadarSINCRO[]> {
-  const query = `[out:json][timeout:8];node["highway"="speed_camera"](around:${raioMetros},${lat.toFixed(4)},${lng.toFixed(4)});out body 120;`;
-  try {
-    const res = await fetch('https://overpass-api.de/api/interpreter', {
-      method: 'POST',
-      body: query,
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    const elements = data.elements || [];
+  raioMetros = 2500
+): Promise<RadarOSM[]> {
+  const query = `
+    [out:json][timeout:7];
+    node(around:${raioMetros},${lat},${lng})["highway"="speed_camera"];
+    out body;
+  `;
 
-    const lista: RadarSINCRO[] = [];
-    for (const el of elements) {
-      if (!el.lat || !el.lon) continue;
-      const parsedSpeed = parseInt(String(el.tags?.maxspeed || '').replace(/\D/g, ''), 10);
-      const limiteKmh = !Number.isNaN(parsedSpeed) && parsedSpeed > 20 ? parsedSpeed : 90;
-      lista.push({
-        id: `osm-rad-${el.id}`,
-        via: el.tags?.ref || el.tags?.name || 'Radar PT/ES',
-        local: el.tags?.description || el.tags?.['addr:city'] || 'Radar OSM Verificado',
-        tipo: 'osm_dinamico',
-        limiteKmh,
-        lat: el.lat,
-        lng: el.lon,
-        raioAlertaMetros: 550,
-      });
-    }
-    return lista;
-  } catch {
+  const dados = await executarQueryOverpass<OverpassResponse>(query, 7500);
+  if (!dados?.elements) {
     return [];
   }
-}
 
-export function grausParaPontoCardeal(graus: number): string {
-  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'];
-  const idx = Math.round(((graus % 360) / 45)) % 8;
-  return dirs[idx];
+  return dados.elements
+    .filter((el) => typeof el.lat === 'number' && typeof el.lon === 'number')
+    .map((el) => ({
+      id: `osm-radar-${el.id}`,
+      lat: el.lat as number,
+      lng: el.lon as number,
+      limiteVelocidade: parseMaxSpeed(el.tags?.maxspeed),
+      direcao: el.tags?.direction || el.tags?.['camera:direction'],
+    }))
+    .sort(
+      (a, b) =>
+        calcularDistanciaMetros(lat, lng, a.lat, a.lng) -
+        calcularDistanciaMetros(lat, lng, b.lat, b.lng)
+    );
 }

@@ -1,90 +1,81 @@
-// Evita o corte da primeira sílaba em intercomunicadores Bluetooth (Cardo, Sena, Interphone)
-// ao acordar o canal HFP/A2DP com um pulso suave de 320ms antes da voz TTS.
+let sharedAudioCtx: AudioContext | null = null;
 
-export interface OpcaoVozPT {
-  voiceURI: string;
-  name: string;
-  lang: string;
-}
+function obterAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
 
-export function listarVozesPortuguesas(): OpcaoVozPT[] {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
-  const voices = window.speechSynthesis.getVoices() || [];
-  const ptVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('pt'));
-
-  // Ordenar colocando pt-PT primeiro, depois pt-BR
-  ptVoices.sort((a, b) => {
-    const aPt = a.lang.toLowerCase().includes('pt-pt') ? 0 : 1;
-    const bPt = b.lang.toLowerCase().includes('pt-pt') ? 0 : 1;
-    if (aPt !== bPt) return aPt - bPt;
-    return a.name.localeCompare(b.name);
-  });
-
-  return ptVoices.map((v) => ({
-    voiceURI: v.voiceURI,
-    name: v.name,
-    lang: v.lang,
-  }));
-}
-
-function tocarPulsoAcordarIntercom(): Promise<void> {
-  return new Promise((resolve) => {
-    try {
-      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
-      if (!AudioCtx) {
-        setTimeout(resolve, 300);
-        return;
-      }
-      const ctx = new AudioCtx();
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      gain.gain.setValueAtTime(0.015, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
-
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.25);
-
-      setTimeout(() => {
-        ctx.close().catch(() => {});
-        resolve();
-      }, 320);
-    } catch {
-      setTimeout(resolve, 300);
-    }
-  });
-}
-
-export async function falarComIntercom(
-  texto: string,
-  vozAtiva: boolean,
-  voiceURI?: string
-): Promise<void> {
-  if (!vozAtiva || !texto || typeof window === 'undefined' || !('speechSynthesis' in window)) {
-    return;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    sharedAudioCtx = new AudioCtx();
   }
+  return sharedAudioCtx;
+}
+
+/**
+ * Emite um pulso suave e quase inaudível para acordar canais Bluetooth HFP/A2DP
+ * de intercomunicadores (Cardo, Sena, etc.) antes do speechSynthesis.
+ */
+export async function tocarPulsoAcordarIntercom(duracaoMs = 450): Promise<void> {
   try {
-    window.speechSynthesis.cancel();
-    await tocarPulsoAcordarIntercom();
-    const utter = new SpeechSynthesisUtterance(texto);
+    const ctx = obterAudioContext();
+    if (!ctx) return;
 
-    const voices = window.speechSynthesis.getVoices() || [];
-    const selecionada =
-      (voiceURI && voices.find((v) => v.voiceURI === voiceURI)) ||
-      voices.find((v) => v.lang.toLowerCase() === 'pt-pt') ||
-      voices.find((v) => v.lang.toLowerCase().startsWith('pt'));
-
-    if (selecionada) {
-      utter.voice = selecionada;
-      utter.lang = selecionada.lang;
-    } else {
-      utter.lang = 'pt-PT';
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
     }
 
-    utter.rate = 1.02;
-    window.speechSynthesis.speak(utter);
-  } catch {}
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(240, ctx.currentTime);
+
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.012, ctx.currentTime + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duracaoMs / 1000);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start();
+    osc.stop(ctx.currentTime + duracaoMs / 1000);
+  } catch {
+    // Ignorar falhas caso o navegador bloqueie áudio antes de interação do utilizador
+  }
+}
+
+/**
+ * Alerta sonoro agudo de 2 tons para limite de ângulo de inclinação atingido.
+ */
+export async function tocarBeepAlertaInclinacao(): Promise<void> {
+  try {
+    const ctx = obterAudioContext();
+    if (!ctx) return;
+
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+
+    const agora = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(880, agora);
+    osc.frequency.setValueAtTime(1180, agora + 0.11);
+
+    gain.gain.setValueAtTime(0.001, agora);
+    gain.gain.exponentialRampToValueAtTime(0.18, agora + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.24);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(agora);
+    osc.stop(agora + 0.25);
+  } catch {
+    // Silencioso em caso de bloqueio de autoplay
+  }
 }
