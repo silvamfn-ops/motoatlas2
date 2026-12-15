@@ -2,19 +2,21 @@
   "name": "MotoAtlas Solo Premium",
   "short_name": "MotoAtlas",
   "description": "Cockpit Premium para Motociclistas: Estradas Sinuosas, Radares PT/ES, Heading-Up, Telemetria GPX e Copiloto IA",
-  "start_url": "./",
+  "id": "https://silvamfn-ops.github.io/motoatlas-solo/",
+  "start_url": "https://silvamfn-ops.github.io/motoatlas-solo/",
+  "scope": "https://silvamfn-ops.github.io/motoatlas-solo/",
   "display": "standalone",
   "orientation": "landscape",
   "background_color": "#020617",
   "theme_color": "#020617",
   "icons": [
     {
-      "src": "./apple-touch-icon.png",
+      "src": "https://silvamfn-ops.github.io/motoatlas-solo/apple-touch-icon.png",
       "sizes": "180x180",
       "type": "image/png"
     },
     {
-      "src": "./logos/motoatlas.png",
+      "src": "https://silvamfn-ops.github.io/motoatlas-solo/logos/motoatlas.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

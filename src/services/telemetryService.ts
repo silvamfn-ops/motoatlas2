@@ -5,6 +5,7 @@ export interface PontoTelemetria {
   lng: number;
   alt: number | null;
   speedKmh: number;
+  leanDeg?: number | null;
   timestampISO: string;
 }
 
@@ -20,6 +21,8 @@ export interface ViagemGravada {
   velocidadeMediaKmh: number;
   velocidadeMaxKmh: number;
   altitudeMaxM: number | null;
+  inclinacaoMaxEsqGraus?: number;
+  inclinacaoMaxDirGraus?: number;
   pontos: PontoTelemetria[];
 }
 
@@ -39,16 +42,30 @@ export function gerarConteudoGPX(viagem: ViagemGravada): string {
       const eleTag = p.alt !== null ? `<ele>${Math.round(p.alt)}</ele>` : '';
       const velKmh = Math.max(0, Math.round(p.speedKmh));
       const velMs = (Math.max(0, p.speedKmh) / 3.6).toFixed(2);
-      const extTag = `<extensions><speed>${velMs}</speed><gpxtpx:TrackPointExtension><gpxtpx:speed>${velMs}</gpxtpx:speed></gpxtpx:TrackPointExtension><motoatlas:speed_kmh>${velKmh}</motoatlas:speed_kmh></extensions>`;
-      return `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}">${eleTag}<time>${p.timestampISO}</time><cmt>${velKmh} km/h</cmt>${extTag}</trkpt>`;
+      const hasLean = typeof p.leanDeg === 'number' && Number.isFinite(p.leanDeg);
+      const leanRounded = hasLean ? Math.round(p.leanDeg as number) : null;
+      const leanTag = leanRounded !== null ? `<motoatlas:lean_deg>${leanRounded}</motoatlas:lean_deg>` : '';
+      const leanTxt =
+        leanRounded !== null && leanRounded !== 0
+          ? ` | Inclinação: ${Math.abs(leanRounded)}° ${leanRounded < 0 ? 'Esq' : 'Dir'}`
+          : leanRounded === 0
+          ? ' | Inclinação: 0°'
+          : '';
+      const extTag = `<extensions><speed>${velMs}</speed><gpxtpx:TrackPointExtension><gpxtpx:speed>${velMs}</gpxtpx:speed></gpxtpx:TrackPointExtension><motoatlas:speed_kmh>${velKmh}</motoatlas:speed_kmh>${leanTag}</extensions>`;
+      return `      <trkpt lat="${p.lat.toFixed(6)}" lon="${p.lng.toFixed(6)}">${eleTag}<time>${p.timestampISO}</time><cmt>${velKmh} km/h${leanTxt}</cmt>${extTag}</trkpt>`;
     })
     .join('\n');
 
+  const descLean =
+    (viagem.inclinacaoMaxEsqGraus || 0) > 0 || (viagem.inclinacaoMaxDirGraus || 0) > 0
+      ? ` | Inclinação Máx: ${viagem.inclinacaoMaxEsqGraus || 0}° Esq / ${viagem.inclinacaoMaxDirGraus || 0}° Dir`
+      : '';
+
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="MotoAtlas Solo Premium v2.6.2" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:motoatlas="https://motoatlas.app/xmlschemas/v1">
+<gpx version="1.1" creator="MotoAtlas Solo Premium v2.6.8" xmlns="http://www.topografix.com/GPX/1/1" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v1" xmlns:motoatlas="https://motoatlas.app/xmlschemas/v1">
   <metadata>
     <name>${viagem.nome.replace(/[<>&'"]/g, '')}</name>
-    <desc>Distância: ${viagem.distanciaKm} km | Média: ${viagem.velocidadeMediaKmh} km/h | Máx: ${viagem.velocidadeMaxKmh} km/h</desc>
+    <desc>Distância: ${viagem.distanciaKm} km | Média: ${viagem.velocidadeMediaKmh} km/h | Máx: ${viagem.velocidadeMaxKmh} km/h${descLean}</desc>
     <time>${viagem.pontos[0]?.timestampISO || new Date().toISOString()}</time>
   </metadata>
   <trk>
@@ -90,6 +107,8 @@ export function resumirTelemetria(
   let velMax = 0;
   let somaVel = 0;
   let altMax: number | null = null;
+  let maxLeanEsq = 0;
+  let maxLeanDir = 0;
 
   for (let i = 0; i < pontos.length; i++) {
     const p = pontos[i];
@@ -97,6 +116,13 @@ export function resumirTelemetria(
     somaVel += p.speedKmh;
     if (p.alt !== null && (altMax === null || p.alt > altMax)) {
       altMax = Math.round(p.alt);
+    }
+    if (typeof p.leanDeg === 'number' && Number.isFinite(p.leanDeg)) {
+      if (p.leanDeg < 0 && Math.abs(p.leanDeg) > maxLeanEsq) {
+        maxLeanEsq = Math.round(Math.abs(p.leanDeg));
+      } else if (p.leanDeg > 0 && p.leanDeg > maxLeanDir) {
+        maxLeanDir = Math.round(p.leanDeg);
+      }
     }
     if (i > 0) {
       distMetros += calcularDistanciaMetros(
@@ -132,6 +158,8 @@ export function resumirTelemetria(
     velocidadeMediaKmh,
     velocidadeMaxKmh: Math.round(velMax),
     altitudeMaxM: altMax,
+    inclinacaoMaxEsqGraus: maxLeanEsq,
+    inclinacaoMaxDirGraus: maxLeanDir,
     pontos,
   };
 }

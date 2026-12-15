@@ -327,19 +327,60 @@ export function calcularBearingGraus(
   return (Math.round(toDeg(Math.atan2(y, x))) + 360) % 360;
 }
 
+export function analisarProximidadeRota(
+  lat: number,
+  lng: number,
+  coordenadasRota: Array<[number, number]>
+): { distanciaMetros: number; rumoSegmentoGraus: number } {
+  if (!coordenadasRota || coordenadasRota.length === 0) {
+    return { distanciaMetros: 0, rumoSegmentoGraus: 0 };
+  }
+  if (coordenadasRota.length === 1) {
+    return {
+      distanciaMetros: calcularDistanciaMetros(lat, lng, coordenadasRota[0][0], coordenadasRota[0][1]),
+      rumoSegmentoGraus: 0,
+    };
+  }
+
+  let minDist = Infinity;
+  let bestBearing = 0;
+  const cosLat = Math.cos((lat * Math.PI) / 180);
+
+  for (let i = 0; i < coordenadasRota.length - 1; i++) {
+    const [lat1, lng1] = coordenadasRota[i];
+    const [lat2, lng2] = coordenadasRota[i + 1];
+
+    const ax = (lng1 - lng) * cosLat;
+    const ay = lat1 - lat;
+    const bx = (lng2 - lng) * cosLat;
+    const by = lat2 - lat;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+
+    let t = 0;
+    if (lenSq > 0) {
+      t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
+    }
+    const projLat = lat1 + t * (lat2 - lat1);
+    const projLng = lng1 + t * (lng2 - lng1);
+
+    const d = calcularDistanciaMetros(lat, lng, projLat, projLng);
+    if (d < minDist) {
+      minDist = d;
+      bestBearing = calcularBearingGraus(lat1, lng1, lat2, lng2);
+    }
+  }
+
+  return { distanciaMetros: minDist, rumoSegmentoGraus: bestBearing };
+}
+
 export function distanciaMinimaARotaMetros(
   lat: number,
   lng: number,
   coordenadasRota: Array<[number, number]>
 ): number {
-  if (!coordenadasRota || coordenadasRota.length === 0) return 0;
-  let minDist = Infinity;
-  const step = coordenadasRota.length > 400 ? 2 : 1;
-  for (let i = 0; i < coordenadasRota.length; i += step) {
-    const d = calcularDistanciaMetros(lat, lng, coordenadasRota[i][0], coordenadasRota[i][1]);
-    if (d < minDist) minDist = d;
-  }
-  return minDist;
+  return analisarProximidadeRota(lat, lng, coordenadasRota).distanciaMetros;
 }
 
 export function detetarPontosNegrosNaRota(

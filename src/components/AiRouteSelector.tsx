@@ -1,12 +1,18 @@
 import React from 'react';
 import { DecisaoRotaIA } from '../services/aiRouteService';
-import { RotaCompleta } from '../services/routingService';
+import {
+  PERFIS_CONDUTOR_CONFIG,
+  PerfilCondutorMota,
+  RotaCompleta,
+} from '../services/routingService';
 
 export type ModoNavegacao = 'ia' | 'rapida' | 'sem_portagens' | 'sinuosa';
 
 interface AiRouteSelectorProps {
   modoAtivo: ModoNavegacao;
   onChangeModo: (modo: ModoNavegacao) => void;
+  perfilCondutor?: PerfilCondutorMota;
+  onChangePerfilCondutor?: (perfil: PerfilCondutorMota) => void;
   decisaoIA: DecisaoRotaIA | null;
   carregandoIA: boolean;
   rotaSelecionada?: RotaCompleta;
@@ -18,6 +24,8 @@ interface AiRouteSelectorProps {
 export const AiRouteSelector: React.FC<AiRouteSelectorProps> = ({
   modoAtivo,
   onChangeModo,
+  perfilCondutor = 'standard',
+  onChangePerfilCondutor,
   decisaoIA,
   carregandoIA,
   rotaSelecionada,
@@ -26,11 +34,13 @@ export const AiRouteSelector: React.FC<AiRouteSelectorProps> = ({
   onOuvirResumoIA,
 }) => {
   const modos: Array<{ id: ModoNavegacao; label: string; icon: string }> = [
-    { id: 'ia', label: 'IA', icon: '✨' },
+    { id: 'ia', label: 'IA Waze', icon: '✨' },
     { id: 'rapida', label: 'Rápida', icon: '⚡' },
     { id: 'sem_portagens', label: 'S/ Portagens', icon: '💶' },
-    { id: 'sinuosa', label: 'Curvas', icon: '🏍️' },
+    { id: 'sinuosa', label: 'Touring', icon: '🏍️' },
   ];
+
+  const perfisLista: PerfilCondutorMota[] = ['urban', 'standard', 'touring'];
 
   const qtdPontosNegros = rotaSelecionada?.pontosNegrosRota?.length || 0;
   const qtdRadares = rotaSelecionada?.radaresRota?.length || 0;
@@ -41,6 +51,31 @@ export const AiRouteSelector: React.FC<AiRouteSelectorProps> = ({
 
   return (
     <div className="bg-slate-900/98 backdrop-blur-md text-white p-3 space-y-2.5 h-full flex flex-col justify-between overflow-y-auto">
+      {/* Seletor rápido do Perfil do Condutor ativo */}
+      {onChangePerfilCondutor && (
+        <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-1.5 flex items-center justify-between gap-1">
+          {perfisLista.map((pId) => {
+            const cfg = PERFIS_CONDUTOR_CONFIG[pId];
+            const ativo = perfilCondutor === pId;
+            return (
+              <button
+                key={pId}
+                type="button"
+                onClick={() => onChangePerfilCondutor(pId)}
+                className={`flex-1 py-1.5 px-2 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1 transition-all ${
+                  ativo
+                    ? 'bg-sky-500 text-slate-950 shadow'
+                    : 'text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <span>{cfg.icone}</span>
+                <span className="truncate">{cfg.nome}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-2">
         {modos.map((m) => {
           const ativo = modoAtivo === m.id;
@@ -48,7 +83,7 @@ export const AiRouteSelector: React.FC<AiRouteSelectorProps> = ({
             <button
               key={m.id}
               onClick={() => onChangeModo(m.id)}
-              className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-all min-h-[46px] ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold whitespace-nowrap transition-all min-h-[44px] ${
                 ativo
                   ? 'bg-amber-500 text-slate-950 shadow-lg shadow-amber-500/25'
                   : 'bg-slate-800 text-slate-200 border border-slate-700 hover:bg-slate-700'
@@ -62,11 +97,13 @@ export const AiRouteSelector: React.FC<AiRouteSelectorProps> = ({
       </div>
 
       {modoAtivo === 'ia' && (
-        <div className="bg-slate-800 border-2 border-amber-500/50 rounded-2xl p-3 space-y-2">
+        <div className="bg-slate-800 border-2 border-amber-500/50 rounded-2xl p-2.5 space-y-2">
           {carregandoIA ? (
             <div className="flex items-center gap-2 text-xs font-bold text-amber-300 animate-pulse py-1">
               <span>✨</span>
-              <span>A analisar curvas, radares PT/ES, pontos negros e clima...</span>
+              <span>
+                A otimizar trajeto ({PERFIS_CONDUTOR_CONFIG[perfilCondutor].nome}) com trânsito e clima...
+              </span>
             </div>
           ) : decisaoIA ? (
             <>

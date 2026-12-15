@@ -1,5 +1,5 @@
-const CACHE_STATIC = 'motoatlas-static-v262';
-const CACHE_TILES = 'motoatlas-osm-tiles-v262';
+const CACHE_STATIC = 'motoatlas-static-v268-fix2';
+const CACHE_TILES = 'motoatlas-osm-tiles-v268-fix2';
 
 const CORE_ASSETS = [
   './manifest.json',

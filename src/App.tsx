@@ -69,6 +69,8 @@ import { ManeuverArrow, LaneGuidanceBar } from './components/ManeuverArrow';
 import { MotoBrandLogo } from './components/MotoBrandLogo';
 import {
   calcularRotasAlternativas,
+  PERFIS_CONDUTOR_CONFIG,
+  PerfilCondutorMota,
   isManobraRotunda,
   LocalPonto,
   pesquisarLocal,
@@ -84,6 +86,7 @@ import {
 } from './services/habitLearningService';
 import { consultarIncidentesEmRaio, IncidenteTransito } from './services/trafficService';
 import {
+  analisarProximidadeRota,
   calcularBearingGraus,
   calcularDistanciaMetros,
   distanciaMinimaARotaMetros,
@@ -195,6 +198,11 @@ export default function App() {
   const [nomeCondutor, setNomeCondutor] = useState<string>(
     () => localStorage.getItem('motoatlas_nome_condutor') || ''
   );
+  const [perfilCondutor, setPerfilCondutor] = useState<PerfilCondutorMota>(() => {
+    const salvo = localStorage.getItem('motoatlas_perfil_condutor');
+    if (salvo === 'urban' || salvo === 'standard' || salvo === 'touring') return salvo;
+    return 'standard';
+  });
 
   // Autonomia e Manutenção da Mota
   const [autonomiaDepositoKm, setAutonomiaDepositoKm] = useState<number>(() =>
@@ -367,6 +375,29 @@ export default function App() {
   const velocidadeAtualRef = useRef<number>(0);
   const bussolaAutorizadaRef = useRef<boolean>(false);
   const [altitudeGpsMetros, setAltitudeGpsMetros] = useState<number | null>(null);
+  const [inclinacaoMotaGraus, setInclinacaoMotaGraus] = useState<number>(0);
+  const [taraInclinacaoGraus, setTaraInclinacaoGraus] = useState<number>(() =>
+    Number(localStorage.getItem('motoatlas_tara_inclinacao') || 0)
+  );
+  const [alertaInclinacaoAtivo, setAlertaInclinacaoAtivo] = useState<boolean>(() => {
+    const saved = localStorage.getItem('motoatlas_alerta_inclinacao_ativo');
+    return saved === null ? true : saved === 'true';
+  });
+  const [limiarAlertaInclinacao, setLimiarAlertaInclinacao] = useState<number>(() =>
+    Number(localStorage.getItem('motoatlas_limiar_alerta_inclinacao') || 40)
+  );
+  const [alertaInclinacaoBanner, setAlertaInclinacaoBanner] = useState<{
+    graus: number;
+    lado: 'ESQ' | 'DIR';
+  } | null>(null);
+  const [maxInclinacaoSessao, setMaxInclinacaoSessao] = useState<{ esq: number; dir: number }>({
+    esq: 0,
+    dir: 0,
+  });
+  const inclinacaoBrutaRef = useRef<number>(0);
+  const inclinacaoAtualRef = useRef<number>(0);
+  const estavaAcimaLimiarInclRef = useRef<boolean>(false);
+  const ultimoAlertaInclMsRef = useRef<number>(0);
   const [precisaoGpsMetros, setPrecisaoGpsMetros] = useState<number | null>(null);
   const [destino, setDestino] = useState<LocalPonto | null>(null);
   const [paragemIntermedia, setParagemIntermedia] = useState<LocalPonto | null>(null);
@@ -520,6 +551,18 @@ export default function App() {
     [vozAtiva, vozPtUri]
   );
 
+  const alternarSilenciarAlertas = useCallback(() => {
+    setVozAtiva((prev) => {
+      const novoEstado = !prev;
+      if (!novoEstado && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        try {
+          window.speechSynthesis.cancel();
+        } catch {}
+      }
+      return novoEstado;
+    });
+  }, []);
+
   // WakeLock para manter ecrã sempre ligado durante a condução
   useEffect(() => {
     const gerirWakeLock = async () => {
@@ -575,6 +618,15 @@ export default function App() {
     return [...rotas].sort((a, b) => a.tempoEstimadoMin - b.tempoEstimadoMin)[0];
   }, [rotas, modoAtivo, decisaoIA, rotaManualId]);
 
+  const passosLista = rotaSelecionada?.passos || [];
+  const passoAtual = passosLista[indicePassoAtivo] || passosLista[0];
+  const proximoPasso = passosLista[indicePassoAtivo + 1];
+  const limiteVia = radarProximo
+    ? radarProximo.radar.limiteKmh
+    : modoConducaoLivre
+    ? infoViaLivre?.limiteKmh ?? 50
+    : passoAtual?.limiteViaKmh ?? 50;
+
   // Enriquecer rota selecionada com radares dinâmicos OSM (PT/ES)
   useEffect(() => {
     if (!rotaSelecionada || rotaSelecionada.coordenadas.length < 2) return;
@@ -620,25 +672,25 @@ export default function App() {
         setDistanciaAteManobraMetros(dist);
 
         const formatarTextoManobra = (p: typeof passoCorrente, distM: number) => {
-          const alvoVia =
-            p.rua && p.rua !== 'Via sem nome' ? ` para ${p.rua}` : '';
           const ehRotunda = isManobraRotunda(p.tipoManobra, p.modificador);
 
-          // À entrada imediata da manobra (<= 70m): instrução direta e curta, sem repetir distância nem "na rotunda"
-          if (distM <= 70) {
-            if (ehRotunda) {
-              if (typeof p.saidaRotunda === 'number' && p.saidaRotunda > 0) {
-                return `Saia na ${p.saidaRotunda}.ª saída${alvoVia}.`;
-              }
-              const instrCurta = p.instrucao
-                .replace(/^na rotunda,?\s*/i, '')
-                .replace(/^sair/i, 'saia');
-              return `${instrCurta.charAt(0).toUpperCase()}${instrCurta.slice(1)}${alvoVia}.`;
+          // Nas rotundas: frase ultra-curta para terminar antes de entrar no anel sem sobreposições
+          if (ehRotunda) {
+            if (typeof p.saidaRotunda === 'number' && p.saidaRotunda > 0) {
+              return distM <= 75
+                ? `Saia na ${p.saidaRotunda}.ª saída.`
+                : `Rotunda, ${p.saidaRotunda}.ª saída.`;
             }
+            return distM <= 75 ? 'Saia da rotunda.' : 'Entre na rotunda.';
+          }
+
+          const alvoVia =
+            p.rua && p.rua !== 'Via sem nome' ? ` para ${p.rua}` : '';
+
+          if (distM <= 70) {
             return `Agora, ${p.instrucao}${alvoVia}.`;
           }
 
-          // Pré-aviso com distância (ex.: 200m / 300m): mantém contexto completo
           const distArredondada =
             distM >= 1000
               ? formatarDistanciaVoz(distM)
@@ -646,14 +698,14 @@ export default function App() {
           return `A ${distArredondada}, ${p.instrucao}${alvoVia}.`;
         };
 
-        // Patamares de aviso por voz sincronizados com o passo ativo no ecrã (sem falar com 5 km de antecedência)
-        const limiarPreAviso = velocidadeAtualKmh > 85 ? 500 : 300;
+        // Apenas 2 patamares limpos (pré-aviso e execução), sem disparo extra ao trocar de passo
+        const limiarPreAviso = velocidadeAtualKmh > 85 ? 450 : 250;
         const chavePreAviso = `${indicePassoAtivo}_pre`;
         const chaveFinal = `${indicePassoAtivo}_final`;
 
         if (
           dist <= limiarPreAviso &&
-          dist > 90 &&
+          dist > 95 &&
           !passosAnunciadosRef.current.has(chavePreAviso)
         ) {
           passosAnunciadosRef.current.add(chavePreAviso);
@@ -663,41 +715,45 @@ export default function App() {
           falarTexto(formatarTextoManobra(passoCorrente, dist));
         }
 
-        if (dist < 32 && indicePassoAtivo < passos.length - 1) {
-          const novoIndice = indicePassoAtivo + 1;
-          setIndicePassoAtivo(novoIndice);
-          const prox = passos[novoIndice];
-          // Só anuncia logo o passo seguinte se estiver muito próximo (< 250m)
-          if (prox && prox.distanciaMetros <= 250) {
-            const chaveProx = `${novoIndice}_pre`;
-            if (!passosAnunciadosRef.current.has(chaveProx)) {
-              passosAnunciadosRef.current.add(chaveProx);
-              falarTexto(formatarTextoManobra(prox, prox.distanciaMetros));
-            }
-          }
+        if (dist < 30 && indicePassoAtivo < passos.length - 1) {
+          setIndicePassoAtivo(indicePassoAtivo + 1);
         }
       }
     }
 
     if (!modoTrilhoGpxAtivo && rotaSelecionada.coordenadas.length > 2) {
-      const distLinha = distanciaMinimaARotaMetros(
+      const { distanciaMetros: distLinha, rumoSegmentoGraus } = analisarProximidadeRota(
         posicaoGpsAtual.lat,
         posicaoGpsAtual.lng,
         rotaSelecionada.coordenadas
       );
 
-      if (distLinha > 75) {
+      // Tolerância adaptativa à imprecisão GPS urbana para eliminar falsos "fora de rota"
+      const margemGpsUrbana = Math.min(60, Math.round((precisaoGpsMetros || 15) * 1.6));
+      const limiarForaRotaM = Math.max(95, 70 + margemGpsUrbana);
+
+      if (distLinha > limiarForaRotaM) {
         contadorForaRotaRef.current += 1;
         const agora = Date.now();
         if (
-          contadorForaRotaRef.current >= 2 &&
+          contadorForaRotaRef.current >= 3 &&
           !aRecalcularRota &&
-          agora - ultimoRecalculoTsRef.current > 15000
+          agora - ultimoRecalculoTsRef.current > 16000
         ) {
           ultimoRecalculoTsRef.current = agora;
           contadorForaRotaRef.current = 0;
           setARecalcularRota(true);
-          falarTexto('Fora da rota. A recalcular novo trajeto.');
+
+          const diffRumo = Math.abs(
+            ((headingGpsGraus - rumoSegmentoGraus + 540) % 360) - 180
+          );
+          const sentidoInverso = velocidadeAtualKmh >= 6 && diffRumo > 125;
+
+          if (sentidoInverso) {
+            falarTexto('Fora de rota, faça inversão de marcha.');
+          } else {
+            falarTexto('Fora de rota. A recalcular novo trajeto.');
+          }
 
           calcularRotasAlternativas(
             {
@@ -708,7 +764,8 @@ export default function App() {
             destino,
             paragemIntermedia,
             todosRadaresAtivos,
-            tomtomKey
+            tomtomKey,
+            perfilCondutor
           )
             .then((novasRotas) => {
               if (novasRotas.length > 0) {
@@ -716,6 +773,16 @@ export default function App() {
                 passosAnunciadosRef.current.clear();
                 setIndicePassoAtivo(0);
                 setRotaManualId(null);
+
+                const primeiroPasso = novasRotas[0]?.passos?.[0];
+                const exigeInversao =
+                  !sentidoInverso &&
+                  primeiroPasso &&
+                  (primeiroPasso.modificador === 'uturn' ||
+                    /invers[aã]o/i.test(primeiroPasso.instrucao || ''));
+                if (exigeInversao) {
+                  falarTexto('Fora de rota, faça inversão de marcha.');
+                }
               }
             })
             .finally(() => {
@@ -872,9 +939,29 @@ export default function App() {
     if (maisProximo && !incidentesAnunciadosRef.current.has(maisProximo.incidente.id)) {
       incidentesAnunciadosRef.current.add(maisProximo.incidente.id);
       const inc = maisProximo.incidente;
-      falarTexto(
-        `Alerta de trânsito a ${maisProximo.distanciaMetros} metros na ${inc.via}. ${inc.titulo}. ${inc.descricao}.`
-      );
+
+      // Automatismo IA: reduz avisos sonoros de engarrafamento/trânsito parado em ambiente urbano e hora de ponta
+      const agoraDt = new Date();
+      const diaSemana = agoraDt.getDay(); // 1..5 dias úteis
+      const minutosDia = agoraDt.getHours() * 60 + agoraDt.getMinutes();
+      const emHoraPonta =
+        diaSemana >= 1 &&
+        diaSemana <= 5 &&
+        ((minutosDia >= 7 * 60 + 30 && minutosDia <= 10 * 60) ||
+          (minutosDia >= 17 * 60 && minutosDia <= 20 * 60));
+      const ambienteUrbano = limiteVia <= 60 || velocidadeAtualKmh <= 55;
+      const ehApenasEngarrafamento =
+        inc.tipo === 'engarrafamento' ||
+        /engarrafamento|tr[âa]nsito lento|fila/i.test(`${inc.titulo} ${inc.descricao}`);
+
+      const suprimirSomHoraPonta =
+        iaAtiva && emHoraPonta && ambienteUrbano && ehApenasEngarrafamento;
+
+      if (!suprimirSomHoraPonta) {
+        falarTexto(
+          `Alerta de trânsito a ${maisProximo.distanciaMetros} metros na ${inc.via}. ${inc.titulo}. ${inc.descricao}.`
+        );
+      }
     }
   }, [posicaoGpsAtual, alertasTransitoAtivos, tomtomKey, appEncerrada, rotaSelecionada, incidentesArea, modoConducaoLivre, falarTexto]);
 
@@ -970,17 +1057,100 @@ export default function App() {
     }
   };
 
+  const tocarBeepAlertaInclinacao = useCallback(() => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(1046, ctx.currentTime);
+      gain.gain.setValueAtTime(0.16, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.14);
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 200);
+    } catch {}
+  }, []);
+
+  const calibrarZeroInclinacao = useCallback(() => {
+    const novaTara = inclinacaoBrutaRef.current;
+    setTaraInclinacaoGraus(novaTara);
+    localStorage.setItem('motoatlas_tara_inclinacao', String(novaTara));
+    inclinacaoAtualRef.current = 0;
+    estavaAcimaLimiarInclRef.current = false;
+    setAlertaInclinacaoBanner(null);
+    setInclinacaoMotaGraus(0);
+    setMaxInclinacaoSessao({ esq: 0, dir: 0 });
+  }, []);
+
   useEffect(() => {
     if (appEncerrada) return;
     let ultimoUpdateBussolaMs = 0;
 
     const handleOrientation = (event: DeviceOrientationEvent) => {
-      // Acima de 8 km/h prevalece o rumo GPS para estabilidade total com o motor ligado
-      if (velocidadeAtualRef.current >= 8) return;
-
       const now = performance.now();
       if (now - ultimoUpdateBussolaMs < 32) return; // ~30 Hz de leitura de sensor
       ultimoUpdateBussolaMs = now;
+
+      const screenAngle =
+        (window.screen?.orientation?.angle ?? (window as any).orientation ?? 0) as number;
+
+      // 1. Medição do ângulo de inclinação lateral (Lean Angle) a qualquer velocidade
+      if (typeof event.gamma === 'number' && typeof event.beta === 'number') {
+        let rollBruto = 0;
+        if (screenAngle === 90) {
+          rollBruto = -event.beta;
+        } else if (screenAngle === 270 || screenAngle === -90) {
+          rollBruto = event.beta;
+        } else {
+          rollBruto = event.gamma;
+        }
+
+        if (Number.isFinite(rollBruto)) {
+          inclinacaoBrutaRef.current = rollBruto;
+          const calibrado = Math.max(-65, Math.min(65, rollBruto - taraInclinacaoGraus));
+          const suavizado = inclinacaoAtualRef.current * 0.72 + calibrado * 0.28;
+          const arredondado = Math.round(suavizado);
+          inclinacaoAtualRef.current = suavizado;
+          setInclinacaoMotaGraus(arredondado);
+
+          const absGraus = Math.abs(arredondado);
+          if (arredondado < -2) {
+            setMaxInclinacaoSessao((prev) =>
+              absGraus > prev.esq ? { ...prev, esq: absGraus } : prev
+            );
+          } else if (arredondado > 2) {
+            setMaxInclinacaoSessao((prev) =>
+              arredondado > prev.dir ? { ...prev, dir: arredondado } : prev
+            );
+          }
+
+          // Alerta de inclinação limite (ex.: >= 40°) com histerese de 6° para evitar repetições na mesma curva
+          if (alertaInclinacaoAtivo && absGraus >= limiarAlertaInclinacao) {
+            const ladoAtual: 'ESQ' | 'DIR' = arredondado < 0 ? 'ESQ' : 'DIR';
+            setAlertaInclinacaoBanner({ graus: absGraus, lado: ladoAtual });
+            if (!estavaAcimaLimiarInclRef.current && now - ultimoAlertaInclMsRef.current > 5000) {
+              estavaAcimaLimiarInclRef.current = true;
+              ultimoAlertaInclMsRef.current = now;
+              tocarBeepAlertaInclinacao();
+            }
+          } else if (absGraus < Math.max(15, limiarAlertaInclinacao - 6)) {
+            if (estavaAcimaLimiarInclRef.current) {
+              estavaAcimaLimiarInclRef.current = false;
+              setAlertaInclinacaoBanner(null);
+            }
+          }
+        }
+      }
+
+      // 2. Bússola inercial: acima de 8 km/h prevalece o rumo GPS para estabilidade total
+      if (velocidadeAtualRef.current >= 8) return;
 
       const evAny = event as any;
       let headingDeg: number | null = null;
@@ -992,9 +1162,6 @@ export default function App() {
       }
 
       if (headingDeg !== null && Number.isFinite(headingDeg)) {
-        // Compensar orientação do ecrã (Portrait vs Landscape no suporte da mota)
-        const screenAngle =
-          (window.screen?.orientation?.angle ?? (window as any).orientation ?? 0) as number;
         const ajustado = (headingDeg + screenAngle + 360) % 360;
         setHeadingGpsGraus(Math.round(ajustado));
       }
@@ -1006,7 +1173,14 @@ export default function App() {
       window.removeEventListener('deviceorientationabsolute' as any, handleOrientation, true);
       window.removeEventListener('deviceorientation', handleOrientation, true);
     };
-  }, [appEncerrada]);
+  }, [
+    appEncerrada,
+    taraInclinacaoGraus,
+    alertaInclinacaoAtivo,
+    limiarAlertaInclinacao,
+    tocarBeepAlertaInclinacao,
+    falarTexto,
+  ]);
 
   // Monitorização contínua GPS + Heading + Altitude + Odómetro + Blackbox
   useEffect(() => {
@@ -1084,13 +1258,14 @@ export default function App() {
             : 0;
         setVelocidadeAtualKmh(velKmh);
 
-        // Registar ponto na Blackbox se em navegação
+        // Registar ponto na Blackbox se em navegação (inclui velocidade e ângulo de inclinação)
         if (emNavegacao || modoConducaoLivre) {
           pontosGravacaoRef.current.push({
             lat: coords.lat,
             lng: coords.lng,
             alt: typeof pos.coords.altitude === 'number' ? pos.coords.altitude : null,
             speedKmh: velKmh,
+            leanDeg: Math.round(inclinacaoAtualRef.current),
             timestampISO: new Date().toISOString(),
           });
         }
@@ -1157,10 +1332,13 @@ export default function App() {
     return viagem && viagem.distanciaKm > 1 ? viagem : null;
   };
 
+  const [ultimoRadarMarcadoId, setUltimoRadarMarcadoId] = useState<string | null>(null);
+
   const handleMarcarRadarPessoal = () => {
     if (!posicaoGpsAtual) return;
+    const novoId = `pessoal-${Date.now()}`;
     const novoRadar: RadarSINCRO = {
-      id: `pessoal-${Date.now()}`,
+      id: novoId,
       via: 'Alerta Marcado',
       local: `Ponto Guardado (${posicaoGpsAtual.lat.toFixed(4)}, ${posicaoGpsAtual.lng.toFixed(4)})`,
       tipo: 'pessoal',
@@ -1170,7 +1348,27 @@ export default function App() {
       raioAlertaMetros: 550,
     };
     setRadaresPessoais((prev) => [novoRadar, ...prev]);
+    setUltimoRadarMarcadoId(novoId);
     falarTexto(`Radar ou ponto de atenção gravado nesta posição com limite ${limiteVia}.`);
+  };
+
+  const handleRemoverRadarPessoal = useCallback((idRemover: string) => {
+    setRadaresPessoais((prev) => prev.filter((r) => r.id !== idRemover));
+    setUltimoRadarMarcadoId((prevId) => (prevId === idRemover ? null : prevId));
+    setRadarProximo((prevProx) =>
+      prevProx && prevProx.radar.id === idRemover ? null : prevProx
+    );
+    falarTexto('Ponto de atenção removido.');
+  }, [falarTexto]);
+
+  const handleDesfazerUltimoRadarPessoal = () => {
+    if (ultimoRadarMarcadoId) {
+      handleRemoverRadarPessoal(ultimoRadarMarcadoId);
+      return;
+    }
+    if (radaresPessoais.length > 0) {
+      handleRemoverRadarPessoal(radaresPessoais[0].id);
+    }
   };
 
   const concluirEncerramentoApp = async () => {
@@ -1586,30 +1784,43 @@ export default function App() {
 
     let cancelado = false;
     setCarregandoRotas(true);
-    setCarregandoIA(true);
+    setCarregandoIA(iaAtiva);
     setRotaManualId(null);
     setModoAtivo(iaAtiva ? 'ia' : 'rapida');
 
-    calcularRotasAlternativas(origemRota, destino, paragemIntermedia, todosRadaresAtivos, tomtomKey)
+    calcularRotasAlternativas(
+      origemRota,
+      destino,
+      paragemIntermedia,
+      todosRadaresAtivos,
+      tomtomKey,
+      perfilCondutor
+    )
       .then(async (rotasCalculadas) => {
         if (cancelado) return;
         setRotas(rotasCalculadas);
         setCarregandoRotas(false);
 
-        if (rotasCalculadas.length > 0) {
+        if (rotasCalculadas.length > 0 && iaAtiva) {
           const habitosCtx = obterContextoHabitosParaDestino(destino.nome, new Date());
           const decisao = await avaliarRotasComIA(geminiKey, rotasCalculadas, {
             veiculo: 'mota',
+            perfilCondutor,
             toleranciaDesvioMinutos: toleranciaDesvioMin,
             contextoHabitosPrompt: habitosCtx.resumoPrompt,
             viasPreferidasHabito: habitosCtx.viasPreferidas,
           });
           if (!cancelado) {
             if (habitosCtx.alertaPreventivo) {
-              decisao.alertas_ativos = [habitosCtx.alertaPreventivo, ...(decisao.alertas_ativos || [])];
+              decisao.alertas_ativos = [
+                habitosCtx.alertaPreventivo,
+                ...(decisao.alertas_ativos || []),
+              ];
             }
             setDecisaoIA(decisao);
           }
+        } else if (!iaAtiva) {
+          setDecisaoIA(null);
         }
       })
       .finally(() => {
@@ -1622,7 +1833,17 @@ export default function App() {
     return () => {
       cancelado = true;
     };
-  }, [origemRota, destino, paragemIntermedia, geminiKey, tomtomKey, toleranciaDesvioMin, iaAtiva, modoTrilhoGpxAtivo]);
+  }, [
+    origemRota,
+    destino,
+    paragemIntermedia,
+    geminiKey,
+    tomtomKey,
+    toleranciaDesvioMin,
+    iaAtiva,
+    perfilCondutor,
+    modoTrilhoGpxAtivo,
+  ]);
 
   // Gestos de deslize horizontal (Swipe para luvas entre Cockpit e Ecrã Preto)
   // Ignora totalmente qualquer toque iniciado no mapa (1 ou 2 dedos) para nunca interferir
@@ -1884,9 +2105,16 @@ export default function App() {
           </div>
 
           <div className={`grid grid-cols-1 ${destinoViagem ? 'landscape:grid-cols-2' : ''} gap-2`}>
-            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl landscape:rounded-xl px-3 py-2 landscape:py-1.5 flex items-center justify-between text-xs landscape:text-[11px] text-slate-300">
-              <span>Pontos GPS: <strong className="text-white">{viagem.pontos.length}</strong></span>
-              <span className="text-emerald-400 font-bold">✓ Diário de Bordo</span>
+            <div className="bg-slate-950/70 border border-slate-800 rounded-2xl landscape:rounded-xl px-3 py-2 landscape:py-1.5 flex items-center justify-between gap-2 text-xs landscape:text-[11px] text-slate-300">
+              <span>
+                GPS: <strong className="text-white">{viagem.pontos.length}</strong>
+                {((viagem.inclinacaoMaxEsqGraus || 0) > 0 || (viagem.inclinacaoMaxDirGraus || 0) > 0) && (
+                  <span className="ml-2 text-amber-300 font-extrabold">
+                    • Incl. {viagem.inclinacaoMaxEsqGraus || 0}°E/{viagem.inclinacaoMaxDirGraus || 0}°D
+                  </span>
+                )}
+              </span>
+              <span className="text-emerald-400 font-bold shrink-0">✓ Diário</span>
             </div>
 
             {destinoViagem && (
@@ -2822,6 +3050,56 @@ export default function App() {
             </div>
           </div>
 
+          {/* Perfil de Condução / Configuração da Mota */}
+          <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-[11px] font-extrabold uppercase tracking-wide text-sky-300">
+                Perfil de Condução & Carga
+              </label>
+              <span className="text-[10px] font-bold text-slate-400">
+                Ajusta trânsito & IA Waze
+              </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(['urban', 'standard', 'touring'] as PerfilCondutorMota[]).map((pId) => {
+                const cfg = PERFIS_CONDUTOR_CONFIG[pId];
+                const ativo = perfilCondutor === pId;
+                return (
+                  <button
+                    key={pId}
+                    type="button"
+                    onClick={() => {
+                      setPerfilCondutor(pId);
+                      localStorage.setItem('motoatlas_perfil_condutor', pId);
+                    }}
+                    className={`p-2 rounded-xl border-2 text-left transition-all ${
+                      ativo
+                        ? 'bg-sky-500/20 border-sky-400 text-white shadow'
+                        : 'bg-slate-950/80 border-slate-800 text-slate-300 hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="text-xs font-black flex items-center gap-1">
+                      <span>{cfg.icone}</span>
+                      <span className="truncate">{cfg.nome}</span>
+                    </div>
+                    <div className="text-[10px] text-slate-400 font-semibold leading-tight mt-0.5 line-clamp-2">
+                      {cfg.resumoCurto}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl px-2.5 py-2 text-[11px] text-slate-300 leading-snug">
+              <span className="font-extrabold text-sky-300">
+                {PERFIS_CONDUTOR_CONFIG[perfilCondutor].icone}{' '}
+                {PERFIS_CONDUTOR_CONFIG[perfilCondutor].nome}:
+              </span>{' '}
+              {PERFIS_CONDUTOR_CONFIG[perfilCondutor].descricao}
+            </div>
+          </div>
+
           <div className="pt-1.5 border-t border-slate-800/80 space-y-1">
             <div className="flex items-center justify-between gap-2">
               <label className="text-[11px] font-extrabold text-slate-200 truncate">
@@ -3006,6 +3284,76 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Sensor de Inclinação da Mota (Lean Angle) & Calibração 0° */}
+                <div className="space-y-2 pt-2 border-t border-slate-800/80">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-xs font-extrabold text-slate-200 block">
+                      Inclinação da Mota (Lean Angle) • Gravado no GPX
+                    </label>
+                    <span className="text-xs font-black text-amber-300">
+                      {Math.abs(inclinacaoMotaGraus)}°{' '}
+                      {inclinacaoMotaGraus < -1 ? 'Esq' : inclinacaoMotaGraus > 1 ? 'Dir' : 'Centro'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl p-2">
+                    <div className="text-[11px] text-slate-300 leading-tight">
+                      Máx sessão: <strong className="text-sky-300">{maxInclinacaoSessao.esq}° Esq</strong> /{' '}
+                      <strong className="text-amber-300">{maxInclinacaoSessao.dir}° Dir</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void ativarBussolaDispositivo();
+                        calibrarZeroInclinacao();
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0 active:scale-95"
+                    >
+                      Calibrar 0° (Mota Direita)
+                    </button>
+                  </div>
+
+                  {/* Alerta Sonoro & Visual de Inclinação Limite */}
+                  <div className="flex items-center justify-between gap-2 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !alertaInclinacaoAtivo;
+                        setAlertaInclinacaoAtivo(next);
+                        localStorage.setItem('motoatlas_alerta_inclinacao_ativo', String(next));
+                      }}
+                      className={`px-2.5 py-1 rounded-lg font-extrabold text-[11px] border ${
+                        alertaInclinacaoAtivo
+                          ? 'bg-rose-600/25 border-rose-500 text-rose-200'
+                          : 'bg-slate-800 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {alertaInclinacaoAtivo ? `🔔 Alerta ≥ ${limiarAlertaInclinacao}°` : '🔕 Alerta Off'}
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      {[35, 40, 45].map((deg) => (
+                        <button
+                          key={deg}
+                          type="button"
+                          onClick={() => {
+                            setLimiarAlertaInclinacao(deg);
+                            setAlertaInclinacaoAtivo(true);
+                            localStorage.setItem('motoatlas_limiar_alerta_inclinacao', String(deg));
+                            localStorage.setItem('motoatlas_alerta_inclinacao_ativo', 'true');
+                          }}
+                          className={`px-2 py-1 rounded-lg text-[11px] font-black border ${
+                            limiarAlertaInclinacao === deg && alertaInclinacaoAtivo
+                              ? 'bg-amber-400 border-amber-300 text-slate-950'
+                              : 'bg-slate-900 border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          {deg}°
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
                 {/* Cor Fluorescente da Rota no Mapa */}
                 <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
                   <div className="flex items-center justify-between gap-2">
@@ -3089,6 +3437,60 @@ export default function App() {
                       className="w-full rounded-xl px-3 py-2 text-sm"
                     />
                   </div>
+                </div>
+
+                {/* Gestão de Radares & Pontos de Atenção Pessoais */}
+                <div className="bg-purple-950/30 border border-purple-500/40 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold uppercase text-purple-300 flex items-center gap-1.5">
+                      <Camera className="w-4 h-4 shrink-0" />
+                      <span>Pontos de Atenção Marcados ({radaresPessoais.length})</span>
+                    </div>
+                    {radaresPessoais.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRadaresPessoais([]);
+                          setUltimoRadarMarcadoId(null);
+                          setRadarProximo(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600/25 hover:bg-rose-600/45 border border-rose-500/60 text-rose-200 font-extrabold text-[11px]"
+                      >
+                        Remover Todos
+                      </button>
+                    )}
+                  </div>
+
+                  {radaresPessoais.length === 0 ? (
+                    <p className="text-[11px] text-slate-400">
+                      Nenhum ponto de atenção pessoal guardado. Também podes tocar num ponto roxo no mapa para o apagar.
+                    </p>
+                  ) : (
+                    <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                      {radaresPessoais.map((rad) => (
+                        <div
+                          key={rad.id}
+                          className="bg-slate-950/90 border border-slate-800 rounded-xl px-2.5 py-2 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-purple-200 truncate">
+                              {rad.local}
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              Limite associado: <strong className="text-white">{rad.limiteKmh} km/h</strong>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoverRadarPessoal(rad.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] shrink-0 active:scale-95"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Cópia de Segurança Integral (Exportar / Restaurar) */}
@@ -3372,6 +3774,7 @@ export default function App() {
             localStorage.setItem('motoatlas_consumo_medio_l100', String(consumoMedioL100));
             localStorage.setItem('motoatlas_autonomia_deposito', String(autonomiaDepositoKm));
             localStorage.setItem('motoatlas_nome_condutor', nomeCondutor.trim());
+            localStorage.setItem('motoatlas_perfil_condutor', perfilCondutor);
             localStorage.setItem('excesso_velocidade_kmh', String(excessoVelocidade));
             localStorage.setItem('gemini_api_key', geminiKey.trim());
             localStorage.setItem('tomtom_api_key', tomtomKey.trim());
@@ -3461,7 +3864,7 @@ export default function App() {
                   <div className="min-w-0">
                     <div className="text-sm font-extrabold text-white">Condutor</div>
                     <div className="text-[11px] text-slate-400 truncate">
-                      {nomeCondutor ? nomeCondutor : 'Perfil do Motociclista'} • Margem radar +{excessoVelocidade} km/h • Desvio {toleranciaDesvioMin} min
+                      {nomeCondutor ? nomeCondutor : 'Piloto'} • {PERFIS_CONDUTOR_CONFIG[perfilCondutor].nome} • Radar +{excessoVelocidade} km/h
                     </div>
                   </div>
                 </div>
@@ -3565,7 +3968,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.6.2)
+                Guardar (v2.6.8-fix2)
               </button>
             </div>
           </div>
@@ -3615,7 +4018,7 @@ export default function App() {
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-extrabold truncate">Condutor</div>
                     <div className="text-[10px] text-slate-400 truncate">
-                      {nomeCondutor || 'Piloto'} • Radar +{excessoVelocidade} km/h
+                      {PERFIS_CONDUTOR_CONFIG[perfilCondutor].icone} {PERFIS_CONDUTOR_CONFIG[perfilCondutor].nome} • Radar +{excessoVelocidade} km/h
                     </div>
                   </div>
                   <ChevronRight className={`w-4 h-4 shrink-0 ${abaAtivaEfetiva === 'condutor' ? 'text-sky-400' : 'text-slate-600'}`} />
@@ -3689,7 +4092,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.6.2)
+                  Guardar (v2.6.8-fix2)
                 </button>
               </div>
             </div>
@@ -3710,14 +4113,6 @@ export default function App() {
   // ============================================================================
   // DADOS DA MANOBRA ATIVA E PROGRESSO DA VIAGEM
   // ============================================================================
-  const passosLista = rotaSelecionada?.passos || [];
-  const passoAtual = passosLista[indicePassoAtivo] || passosLista[0];
-  const proximoPasso = passosLista[indicePassoAtivo + 1];
-  const limiteVia = radarProximo
-    ? radarProximo.radar.limiteKmh
-    : modoConducaoLivre
-    ? infoViaLivre?.limiteKmh ?? 50
-    : passoAtual?.limiteViaKmh ?? 50;
 
   const emExcesso = velocidadeAtualKmh > limiteVia + excessoVelocidade;
   const climaAtual = decisaoIA?.clima_rota_escolhida?.[0];
@@ -4312,10 +4707,40 @@ export default function App() {
               </span>
             </div>
 
-            <div className="w-full flex items-center justify-center gap-4 pt-2 shrink-0">
+            <div className="w-full flex items-center justify-center gap-3 pt-2 shrink-0">
               <div className="w-16 h-16 rounded-full bg-white border-[5px] border-rose-600 flex items-center justify-center shadow-lg shrink-0">
                 <span className="text-2xl font-black text-black leading-none">{limiteVia}</span>
               </div>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  alternarSilenciarAlertas();
+                }}
+                title={vozAtiva ? 'Silenciar alertas por voz' : 'Ativar alertas por voz'}
+                className={`h-16 px-4 rounded-2xl border-[3px] flex items-center justify-center gap-2 font-black text-sm uppercase tracking-wide transition-all active:scale-95 shrink-0 ${
+                  !vozAtiva
+                    ? inv
+                      ? 'bg-rose-600 border-zinc-950 text-white shadow-lg'
+                      : 'bg-rose-600/90 border-rose-300 text-white shadow-[0_0_20px_rgba(244,63,94,0.55)]'
+                    : inv
+                    ? 'bg-[#e7ebe4] border-zinc-900 text-zinc-950'
+                    : 'bg-zinc-900 border-zinc-600 text-zinc-100'
+                }`}
+              >
+                {vozAtiva ? (
+                  <>
+                    <Volume2 className="w-7 h-7 text-emerald-400 shrink-0" />
+                    <span>Voz</span>
+                  </>
+                ) : (
+                  <>
+                    <VolumeX className="w-7 h-7 text-white shrink-0" />
+                    <span>Mudo</span>
+                  </>
+                )}
+              </button>
 
               {totalAlertasOled > 0 && (
                 <button
@@ -4746,15 +5171,75 @@ export default function App() {
                 )}
               </div>
 
+              {/* Indicador em Tempo Real de Inclinação da Mota (Lean Angle) + Alerta >= 40° + Tara 0° */}
+              <div
+                className={`rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 border transition-colors ${
+                  alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao
+                    ? 'bg-rose-950/95 border-rose-500 animate-pulse'
+                    : 'bg-slate-950/90 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao ? (
+                    <span
+                      aria-label="Alerta de inclinação"
+                      className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500 text-white text-xs font-black leading-none shrink-0"
+                    >
+                      !
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Inclinação:
+                    </span>
+                  )}
+                  <span
+                    className={`text-xs font-black ${
+                      alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao
+                        ? 'text-rose-200'
+                        : 'text-amber-300'
+                    }`}
+                  >
+                    {Math.abs(inclinacaoMotaGraus)}°{' '}
+                    {inclinacaoMotaGraus < -1 ? 'ESQ' : inclinacaoMotaGraus > 1 ? 'DIR' : '0°'}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400 truncate">
+                    (Máx {maxInclinacaoSessao.esq}°E / {maxInclinacaoSessao.dir}°D)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void ativarBussolaDispositivo();
+                    calibrarZeroInclinacao();
+                  }}
+                  title="Definir posição atual da mota como 0°"
+                  className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-extrabold text-sky-300 shrink-0"
+                >
+                  Zero 0°
+                </button>
+              </div>
+
               {/* Botões Rápidos com Luvas */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid ${radaresPessoais.length > 0 ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
                 <button
                   onClick={handleMarcarRadarPessoal}
                   className="bg-purple-950/90 hover:bg-purple-900 border border-purple-500 text-purple-200 font-extrabold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1.5 min-h-[46px]"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span>+Marcar Radar</span>
+                  <Camera className="w-4 h-4 shrink-0" />
+                  <span>+Radar</span>
                 </button>
+
+                {radaresPessoais.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDesfazerUltimoRadarPessoal}
+                    title="Remover o último radar ou ponto pessoal marcado"
+                    className="bg-rose-950/90 hover:bg-rose-900 border border-rose-500/80 text-rose-200 font-extrabold text-xs py-2.5 rounded-xl flex items-center justify-center gap-1 min-h-[46px]"
+                  >
+                    <X className="w-4 h-4 shrink-0" />
+                    <span>-Radar</span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
@@ -4884,28 +5369,117 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Ações Rápidas Glove-Friendly: Gasolina, Café e Marcar Radar */}
-              <div className="grid grid-cols-3 gap-1.5">
+              {/* Indicador em Tempo Real de Inclinação da Mota (Lean Angle) + Alerta >= 40° + Tara 0° */}
+              <div
+                className={`rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2 border transition-colors ${
+                  alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao
+                    ? 'bg-rose-950/95 border-rose-500 animate-pulse'
+                    : 'bg-slate-950/90 border-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao ? (
+                    <span
+                      aria-label="Alerta de inclinação"
+                      className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-rose-500 text-white text-xs font-black leading-none shrink-0"
+                    >
+                      !
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                      Inclinação:
+                    </span>
+                  )}
+                  <span
+                    className={`text-xs font-black ${
+                      alertaInclinacaoAtivo && Math.abs(inclinacaoMotaGraus) >= limiarAlertaInclinacao
+                        ? 'text-rose-200'
+                        : 'text-amber-300'
+                    }`}
+                  >
+                    {Math.abs(inclinacaoMotaGraus)}°{' '}
+                    {inclinacaoMotaGraus < -1 ? 'ESQ' : inclinacaoMotaGraus > 1 ? 'DIR' : '0°'}
+                  </span>
+                  <span className="text-[10px] font-bold text-slate-400 truncate">
+                    (Máx {maxInclinacaoSessao.esq}°E / {maxInclinacaoSessao.dir}°D)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void ativarBussolaDispositivo();
+                    calibrarZeroInclinacao();
+                  }}
+                  title="Definir posição atual da mota como 0°"
+                  className="px-2 py-0.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-[10px] font-extrabold text-sky-300 shrink-0"
+                >
+                  Zero 0°
+                </button>
+              </div>
+
+              {ultimoRadarMarcadoId && (
+                <div className="bg-purple-950/90 border border-purple-400/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-purple-100 truncate">
+                    📷 Ponto de atenção guardado agora
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleDesfazerUltimoRadarPessoal}
+                    className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-black text-[11px] shrink-0"
+                  >
+                    Anular Marcação
+                  </button>
+                </div>
+              )}
+
+              {/* Ações Rápidas Glove-Friendly: Gasolina, Café, +Radar e Silenciar Alertas */}
+              <div className="grid grid-cols-4 gap-1.5">
                 <button
                   onClick={() => handleAbrirParagensRota('combustivel')}
-                  className="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[42px]"
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-amber-300 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[48px]"
                 >
-                  <Fuel className="w-3.5 h-3.5" />
-                  <span>Gasolina</span>
+                  <Fuel className="w-3.5 h-3.5 shrink-0" />
+                  <span>Posto</span>
                 </button>
                 <button
                   onClick={() => handleAbrirParagensRota('cafe')}
-                  className="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[42px]"
+                  className="bg-slate-800 hover:bg-slate-700 border border-slate-600 text-sky-300 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[48px]"
                 >
-                  <Coffee className="w-3.5 h-3.5" />
+                  <Coffee className="w-3.5 h-3.5 shrink-0" />
                   <span>Café</span>
                 </button>
                 <button
                   onClick={handleMarcarRadarPessoal}
-                  className="bg-purple-950/80 hover:bg-purple-900 border border-purple-500/70 text-purple-200 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[42px]"
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (radaresPessoais.length > 0) handleDesfazerUltimoRadarPessoal();
+                  }}
+                  className="bg-purple-950/80 hover:bg-purple-900 border border-purple-500/70 text-purple-200 font-extrabold text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[48px]"
                 >
-                  <Camera className="w-3.5 h-3.5" />
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
                   <span>+Radar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={alternarSilenciarAlertas}
+                  title={vozAtiva ? 'Silenciar alertas sonoros' : 'Ativar alertas sonoros'}
+                  className={`border font-black text-[11px] py-2 rounded-xl flex items-center justify-center gap-1 min-h-[48px] transition-colors ${
+                    !vozAtiva
+                      ? 'bg-rose-600 border-rose-300 text-white shadow-md'
+                      : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-emerald-300'
+                  }`}
+                >
+                  {vozAtiva ? (
+                    <>
+                      <Volume2 className="w-4 h-4 shrink-0" />
+                      <span>Voz</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-4 h-4 shrink-0" />
+                      <span>Mudo</span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -5007,6 +5581,11 @@ export default function App() {
                   setRotaManualId(null);
                   setModoAtivo(m);
                   setRecenterTrigger((c) => c + 1);
+                }}
+                perfilCondutor={perfilCondutor}
+                onChangePerfilCondutor={(novoPerfil) => {
+                  setPerfilCondutor(novoPerfil);
+                  localStorage.setItem('motoatlas_perfil_condutor', novoPerfil);
                 }}
                 decisaoIA={decisaoIA}
                 carregandoIA={carregandoIA}
@@ -5130,6 +5709,17 @@ export default function App() {
           soMapaExpandido={soMapaExpandido}
           modo3D={mapaModo3D}
           corRotaFluorescente={corRotaFluorescente}
+          rotaComCongestionamento={Boolean(
+            rotaSelecionada &&
+              (rotaSelecionada.nivelTransito === 'lento' ||
+                rotaSelecionada.nivelTransito === 'parado' ||
+                rotaSelecionada.atrasoTransitoMin >= 5 ||
+                (incidenteProximo &&
+                  (incidenteProximo.incidente.tipo === 'engarrafamento' ||
+                    incidenteProximo.incidente.tipo === 'corte_estrada' ||
+                    incidenteProximo.incidente.tipo === 'acidente')))
+          )}
+          onRemoverRadarPessoal={handleRemoverRadarPessoal}
           manobraFocada={manobraFocadaMapa}
           pontoLongPressPendente={pontoLongPress}
           onMapClick={(lat, lng) => {
@@ -5144,13 +5734,13 @@ export default function App() {
           }}
         />
 
-        {/* HUD GPS estilo navegação dedicada quando em modo "Só Mapa" (inspirado nas imagens de referência) */}
+        {/* HUD GPS dedicado em modo "Só Mapa" (ampliado +40% para leitura imediata no guiador) */}
         {soMapaExpandido && (
           <>
-            {/* Cartão Superior Esquerdo de Manobra (compacto em horizontal para maximizar a área de mapa visível) */}
-            <div className="absolute safe-top-hud left-2.5 right-16 landscape:right-auto landscape:w-[235px] sm:landscape:w-[265px] z-[1050] rounded-2xl overflow-hidden shadow-2xl border border-slate-700/80 pointer-events-auto">
-              <div className="bg-[#182c42]/95 backdrop-blur-md text-white px-3 py-2 flex items-center gap-2.5">
-                <div className="flex flex-col items-center justify-center shrink-0 min-w-[48px]">
+            {/* Cartão Superior Esquerdo de Manobra */}
+            <div className="absolute safe-top-hud left-2.5 right-16 landscape:right-auto landscape:w-[320px] sm:landscape:w-[360px] z-[1050] rounded-2xl overflow-hidden shadow-2xl border-2 border-slate-600/90 pointer-events-auto">
+              <div className="bg-[#182c42]/95 backdrop-blur-md text-white px-4 py-3 flex items-center gap-3.5">
+                <div className="flex flex-col items-center justify-center shrink-0 min-w-[68px]">
                   {emNavegacao && rotaSelecionada ? (
                     <>
                       <ManeuverArrow
@@ -5158,16 +5748,16 @@ export default function App() {
                         modificador={passoAtual?.modificador}
                         saidaRotunda={passoAtual?.saidaRotunda}
                         anguloSaidaRotunda={passoAtual?.anguloSaidaRotunda}
-                        className="w-8 h-8 text-white"
+                        className="w-12 h-12 text-white"
                       />
-                      <span className="text-sm font-black tracking-tight text-sky-300 leading-none mt-0.5">
+                      <span className="text-2xl sm:text-3xl font-black tracking-tight text-sky-300 leading-none mt-1">
                         {passoAtual ? distanciaExibidaTexto : 'Agora'}
                       </span>
                     </>
                   ) : (
                     <>
-                      <Navigation className="w-7 h-7 text-sky-300" />
-                      <span className="text-[10px] font-black uppercase text-sky-200 mt-0.5">
+                      <Navigation className="w-10 h-10 text-sky-300" />
+                      <span className="text-xs font-black uppercase text-sky-200 mt-1">
                         Livre
                       </span>
                     </>
@@ -5175,22 +5765,22 @@ export default function App() {
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm sm:text-base font-black text-white leading-tight line-clamp-2">
+                  <div className="text-lg sm:text-xl font-black text-white leading-tight line-clamp-2">
                     {emNavegacao && rotaSelecionada
                       ? passoAtual?.instrucao || 'Seguir o trajeto'
                       : infoViaLivre?.nomeVia || 'Condução Livre'}
                   </div>
                   {etiquetaSaidaRotunda && emNavegacao && (
-                    <span className="inline-block mt-1 bg-amber-400 text-slate-950 text-[10px] font-black px-1.5 py-0.5 rounded">
+                    <span className="inline-block mt-1.5 bg-amber-400 text-slate-950 text-xs sm:text-sm font-black px-2.5 py-0.5 rounded-lg">
                       {etiquetaSaidaRotunda}
                     </span>
                   )}
                 </div>
               </div>
 
-              {/* Sub-faixa "e a seguir" */}
-              <div className="bg-[#101e2e]/95 text-slate-200 px-3 py-1 flex items-center justify-between gap-1.5 text-[11px] font-bold border-t border-slate-800">
-                <div className="flex items-center gap-1.5 min-w-0 truncate">
+              {/* Sub-faixa "a seguir" */}
+              <div className="bg-[#101e2e]/95 text-slate-200 px-3.5 py-1.5 flex items-center justify-between gap-2 text-xs sm:text-sm font-bold border-t border-slate-800">
+                <div className="flex items-center gap-2 min-w-0 truncate">
                   {emNavegacao && proximoPasso ? (
                     <>
                       <span className="text-slate-400 shrink-0">a seguir</span>
@@ -5199,7 +5789,7 @@ export default function App() {
                         modificador={proximoPasso.modificador}
                         saidaRotunda={proximoPasso.saidaRotunda}
                         anguloSaidaRotunda={proximoPasso.anguloSaidaRotunda}
-                        className="w-3.5 h-3.5 text-sky-300 shrink-0"
+                        className="w-5 h-5 text-sky-300 shrink-0"
                       />
                       <span className="truncate text-white">
                         {proximoPasso.rua || passoAtual?.rua || rotaSelecionada?.resumo}
@@ -5214,32 +5804,34 @@ export default function App() {
                   )}
                 </div>
                 {emNavegacao && proximoPasso && (
-                  <span className="text-amber-300 font-extrabold text-[10px] shrink-0">
+                  <span className="text-amber-300 font-extrabold text-xs shrink-0">
                     +{formatarDistanciaNatural(proximoPasso.distanciaMetros)}
                   </span>
                 )}
               </div>
             </div>
 
-            {/* Barra Inferior Compacta estilo Waze (Velocidade + Limite à esquerda, Tempo/Chegada/Km ao centro, Voz + Voltar Cockpit à direita) */}
-            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-slate-950/95 backdrop-blur-md border-t border-slate-800 px-3 pt-1.5 safe-bottom-hud flex items-center justify-between gap-2 shadow-[0_-6px_20px_rgba(0,0,0,0.45)]">
-              {/* Esquerda: Velocímetro + Sinal de Limite */}
-              <div className="flex items-center gap-1.5 shrink-0">
+            {/* Barra Inferior Ampliada (Velocidade + Limite + Tempo/Chegada/Km + Voz/Sair) */}
+            <div className="absolute bottom-0 inset-x-0 z-[1050] bg-slate-950/95 backdrop-blur-md border-t-2 border-slate-800 px-3.5 py-2 safe-bottom-hud flex items-center justify-between gap-2.5 shadow-[0_-6px_24px_rgba(0,0,0,0.55)]">
+              {/* Esquerda: Velocímetro (+45%) + Sinal de Limite (+40%) */}
+              <div className="flex items-center gap-2.5 shrink-0">
                 <div
-                  className={`px-2.5 py-1 rounded-xl border-2 text-center min-w-[52px] ${
+                  className={`px-3.5 py-1.5 rounded-2xl border-2 text-center min-w-[76px] ${
                     emExcesso
                       ? 'bg-rose-600 border-rose-400 text-white animate-pulse'
-                      : 'bg-slate-900 border-slate-700 text-white'
+                      : 'bg-slate-900 border-slate-600 text-white'
                   }`}
                 >
-                  <div className="text-base sm:text-lg font-black leading-none">
+                  <div className="text-2xl sm:text-3xl font-black leading-none tabular-nums">
                     {velocidadeAtualKmh}
                   </div>
-                  <div className="text-[8px] font-extrabold uppercase text-slate-400">km/h</div>
+                  <div className="text-[10px] font-extrabold uppercase text-slate-400 mt-0.5">
+                    km/h
+                  </div>
                 </div>
 
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white border-[3px] border-rose-600 flex items-center justify-center shadow">
-                  <span className="text-xs sm:text-sm font-black text-slate-950 leading-none">
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white border-[4px] border-rose-600 flex items-center justify-center shadow-lg">
+                  <span className="text-base sm:text-lg font-black text-slate-950 leading-none">
                     {limiteVia}
                   </span>
                 </div>
@@ -5248,44 +5840,58 @@ export default function App() {
               {/* Centro: Tempo, Hora Chegada e Distância */}
               {rotaSelecionada ? (
                 <div className="min-w-0 text-center">
-                  <div className="flex items-baseline justify-center gap-2 leading-none">
-                    <span className="text-sm sm:text-base font-extrabold text-slate-300">
+                  <div className="flex items-baseline justify-center gap-2.5 leading-none">
+                    <span className="text-base sm:text-lg font-extrabold text-slate-300">
                       {rotaSelecionada.tempoEstimadoMin} min
                     </span>
-                    <span className="text-lg sm:text-xl font-black text-white">
+                    <span className="text-xl sm:text-2xl font-black text-white">
                       {horaChegadaPrevista}
                     </span>
-                    <span className="text-sm sm:text-base font-extrabold text-slate-300">
+                    <span className="text-base sm:text-lg font-extrabold text-slate-300">
                       {rotaSelecionada.distanciaKm} km
                     </span>
                   </div>
                 </div>
               ) : (
                 <div className="min-w-0 text-center truncate">
-                  <div className="text-xs sm:text-sm font-black text-white truncate">
+                  <div className="text-sm sm:text-base font-black text-white truncate">
                     {infoViaLivre?.nomeVia || 'Condução Livre'}
                   </div>
                 </div>
               )}
 
-              {/* Direita: Voz + Encerrar */}
-              <div className="flex items-center gap-1.5 shrink-0">
+              {/* Direita: Silenciar Alertas + Voltar ao Cockpit */}
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={lerAlertasVoz}
-                  title="Ouvir instrução e alertas"
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 flex items-center justify-center active:scale-95"
+                  onClick={alternarSilenciarAlertas}
+                  title={vozAtiva ? 'Silenciar alertas por voz' : 'Ativar alertas por voz'}
+                  className={`h-12 px-4 rounded-2xl border-2 font-black text-xs sm:text-sm uppercase flex items-center justify-center gap-1.5 active:scale-95 transition-colors ${
+                    !vozAtiva
+                      ? 'bg-rose-600 border-rose-300 text-white shadow-md'
+                      : 'bg-slate-800 hover:bg-slate-700 border-slate-600 text-emerald-300'
+                  }`}
                 >
-                  <Volume2 className="w-4 h-4" />
+                  {vozAtiva ? (
+                    <>
+                      <Volume2 className="w-5 h-5 shrink-0" />
+                      <span>Voz</span>
+                    </>
+                  ) : (
+                    <>
+                      <VolumeX className="w-5 h-5 shrink-0" />
+                      <span>Silenciado</span>
+                    </>
+                  )}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setSoMapaExpandido(false)}
                   title="Voltar ao Modo Cockpit"
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-slate-800 hover:bg-amber-500 border border-slate-600 text-slate-200 hover:text-slate-950 flex items-center justify-center transition-colors"
+                  className="w-12 h-12 rounded-2xl bg-slate-800 hover:bg-amber-500 border-2 border-slate-600 text-slate-200 hover:text-slate-950 flex items-center justify-center transition-colors"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
             </div>

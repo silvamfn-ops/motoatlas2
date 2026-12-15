@@ -1,81 +1,175 @@
-let sharedAudioCtx: AudioContext | null = null;
+// Evita o corte da primeira sílaba em intercomunicadores Bluetooth (Cardo, Sena, Interphone)
+// ao acordar o canal HFP/A2DP com um pulso suave de 280ms antes da voz TTS,
+// gerindo uma fila sequencial limpa para impedir cortes e sobreposições (ex.: em rotundas).
 
-function obterAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return null;
-
-  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-    sharedAudioCtx = new AudioCtx();
-  }
-  return sharedAudioCtx;
+export interface OpcaoVozPT {
+  voiceURI: string;
+  name: string;
+  lang: string;
 }
 
-/**
- * Emite um pulso suave e quase inaudível para acordar canais Bluetooth HFP/A2DP
- * de intercomunicadores (Cardo, Sena, etc.) antes do speechSynthesis.
- */
-export async function tocarPulsoAcordarIntercom(duracaoMs = 450): Promise<void> {
-  try {
-    const ctx = obterAudioContext();
-    if (!ctx) return;
+interface ItemFilaVoz {
+  texto: string;
+  voiceURI?: string;
+}
 
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
-    }
+const filaVoz: ItemFilaVoz[] = [];
+let falandoAtualmente = false;
+let ultimoTextoFalado = '';
+let timestampUltimoTexto = 0;
 
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(240, ctx.currentTime);
-
-    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.012, ctx.currentTime + 0.04);
-    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duracaoMs / 1000);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start();
-    osc.stop(ctx.currentTime + duracaoMs / 1000);
-  } catch {
-    // Ignorar falhas caso o navegador bloqueie áudio antes de interação do utilizador
+export function limparFilaVoz(): void {
+  filaVoz.length = 0;
+  falandoAtualmente = false;
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    try {
+      window.speechSynthesis.cancel();
+    } catch {}
   }
 }
 
-/**
- * Alerta sonoro agudo de 2 tons para limite de ângulo de inclinação atingido.
- */
-export async function tocarBeepAlertaInclinacao(): Promise<void> {
-  try {
-    const ctx = obterAudioContext();
-    if (!ctx) return;
+export function listarVozesPortuguesas(): OpcaoVozPT[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  const voices = window.speechSynthesis.getVoices() || [];
+  const ptVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('pt'));
 
-    if (ctx.state === 'suspended') {
-      await ctx.resume();
+  ptVoices.sort((a, b) => {
+    const aPt = a.lang.toLowerCase().includes('pt-pt') ? 0 : 1;
+    const bPt = b.lang.toLowerCase().includes('pt-pt') ? 0 : 1;
+    if (aPt !== bPt) return aPt - bPt;
+    return a.name.localeCompare(b.name);
+  });
+
+  return ptVoices.map((v) => ({
+    voiceURI: v.voiceURI,
+    name: v.name,
+    lang: v.lang,
+  }));
+}
+
+function tocarPulsoAcordarIntercom(): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) {
+        setTimeout(resolve, 260);
+        return;
+      }
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(520, ctx.currentTime);
+      gain.gain.setValueAtTime(0.015, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.22);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.22);
+
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+        resolve();
+      }, 280);
+    } catch {
+      setTimeout(resolve, 260);
+    }
+  });
+}
+
+function reproduzirUtterance(texto: string, voiceURI?: string): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const utter = new SpeechSynthesisUtterance(texto);
+      const voices = window.speechSynthesis.getVoices() || [];
+      const selecionada =
+        (voiceURI && voices.find((v) => v.voiceURI === voiceURI)) ||
+        voices.find((v) => v.lang.toLowerCase() === 'pt-pt') ||
+        voices.find((v) => v.lang.toLowerCase().startsWith('pt'));
+
+      if (selecionada) {
+        utter.voice = selecionada;
+        utter.lang = selecionada.lang;
+      } else {
+        utter.lang = 'pt-PT';
+      }
+
+      utter.rate = 1.04;
+
+      let finalizado = false;
+      const concluir = () => {
+        if (finalizado) return;
+        finalizado = true;
+        clearTimeout(safetyTimer);
+        resolve();
+      };
+
+      const duracaoEstimadaMs = Math.min(8500, Math.max(2200, texto.length * 75 + 900));
+      const safetyTimer = setTimeout(concluir, duracaoEstimadaMs);
+
+      utter.onend = concluir;
+      utter.onerror = concluir;
+
+      window.speechSynthesis.speak(utter);
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function processarFilaVoz(): Promise<void> {
+  if (falandoAtualmente) return;
+  if (filaVoz.length === 0) return;
+
+  falandoAtualmente = true;
+  let primeiroDaSessao = true;
+
+  while (filaVoz.length > 0) {
+    const item = filaVoz.shift();
+    if (!item) break;
+
+    if (primeiroDaSessao) {
+      await tocarPulsoAcordarIntercom();
+      primeiroDaSessao = false;
     }
 
-    const agora = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    await reproduzirUtterance(item.texto, item.voiceURI);
 
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(880, agora);
-    osc.frequency.setValueAtTime(1180, agora + 0.11);
-
-    gain.gain.setValueAtTime(0.001, agora);
-    gain.gain.exponentialRampToValueAtTime(0.18, agora + 0.02);
-    gain.gain.exponentialRampToValueAtTime(0.001, agora + 0.24);
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-
-    osc.start(agora);
-    osc.stop(agora + 0.25);
-  } catch {
-    // Silencioso em caso de bloqueio de autoplay
+    if (filaVoz.length > 0) {
+      await new Promise((r) => setTimeout(r, 220));
+    }
   }
+
+  falandoAtualmente = false;
+}
+
+export async function falarComIntercom(
+  texto: string,
+  vozAtiva: boolean,
+  voiceURI?: string,
+  prioridadeAlta = false
+): Promise<void> {
+  if (!vozAtiva || !texto || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    return;
+  }
+
+  const textoLimpo = texto.trim();
+  if (!textoLimpo) return;
+
+  const agora = Date.now();
+  if (textoLimpo === ultimoTextoFalado && agora - timestampUltimoTexto < 4500) {
+    return;
+  }
+  ultimoTextoFalado = textoLimpo;
+  timestampUltimoTexto = agora;
+
+  if (prioridadeAlta) {
+    limparFilaVoz();
+  } else if (filaVoz.length >= 2) {
+    filaVoz.splice(0, filaVoz.length - 1);
+  }
+
+  filaVoz.push({ texto: textoLimpo, voiceURI });
+  processarFilaVoz();
 }

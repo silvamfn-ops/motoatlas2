@@ -12,6 +12,48 @@ import {
   RADARES_SINCRO_PT,
 } from '../data/radaresPT';
 
+export type PerfilCondutorMota = 'urban' | 'standard' | 'touring';
+
+export const PERFIS_CONDUTOR_CONFIG: Record<
+  PerfilCondutorMota,
+  {
+    id: PerfilCondutorMota;
+    nome: string;
+    icone: string;
+    fatorAtrasoTransito: number;
+    resumoCurto: string;
+    descricao: string;
+  }
+> = {
+  urban: {
+    id: 'urban',
+    nome: 'Urban Rider',
+    icone: '⚡',
+    fatorAtrasoTransito: 0.35,
+    resumoCurto: 'Filtra trânsito • Eixos diretos',
+    descricao:
+      'Mota ágil sem malas laterais. Atravessa filas de trânsito com facilidade (considera ~35% do atraso automóvel) e mantém eixos diretos tipo Waze.',
+  },
+  standard: {
+    id: 'standard',
+    nome: 'Standard',
+    icone: '🏍️',
+    fatorAtrasoTransito: 0.6,
+    resumoCurto: 'Equilíbrio diário • Top-case',
+    descricao:
+      'Uso misto diário com filtragem moderada (~60% do atraso automóvel). Mantém eixos principais e só desvia em congestionamentos severos.',
+  },
+  touring: {
+    id: 'touring',
+    nome: 'Touring',
+    icone: '🧳',
+    fatorAtrasoTransito: 0.92,
+    resumoCurto: 'Malas laterais / Passageiro',
+    descricao:
+      'Condução com malas laterais, bagagem ou passageiro (~92% do atraso automóvel). Evita filas apertadas e privilegia fluidez e conforto.',
+  },
+};
+
 export interface LocalPonto {
   nome: string;
   subtitulo?: string;
@@ -324,8 +366,11 @@ export async function calcularRotasAlternativas(
   destino: LocalPonto,
   paragemIntermedia?: LocalPonto | null,
   listaRadaresBase: RadarSINCRO[] = RADARES_SINCRO_PT,
-  tomtomApiKey = ''
+  tomtomApiKey = '',
+  perfilCondutor: PerfilCondutorMota = 'standard'
 ): Promise<RotaCompleta[]> {
+  const fatorTransitoMota =
+    PERFIS_CONDUTOR_CONFIG[perfilCondutor]?.fatorAtrasoTransito ?? 0.6;
   const horaPartida = new Date();
   const rotas: RotaCompleta[] = [];
 
@@ -333,27 +378,9 @@ export async function calcularRotasAlternativas(
     ? `${origem.lng},${origem.lat};${paragemIntermedia.lng},${paragemIntermedia.lat};${destino.lng},${destino.lat}`
     : `${origem.lng},${origem.lat};${destino.lng},${destino.lat}`;
 
-  // Ponto de desvio panorâmico para gerar alternativa real de estradas secundárias/sinuosas
-  const midLat = (origem.lat + destino.lat) / 2;
-  const midLng = (origem.lng + destino.lng) / 2;
-  const dLat = destino.lat - origem.lat;
-  const dLng = destino.lng - origem.lng;
-  const curvyViaLat = midLat - dLng * 0.14;
-  const curvyViaLng = midLng + dLat * 0.14;
-  const coordsCurvyParam = paragemIntermedia
-    ? coordsParam
-    : `${origem.lng},${origem.lat};${curvyViaLng.toFixed(5)},${curvyViaLat.toFixed(5)};${destino.lng},${destino.lat}`;
-
-  // Desvio para estradas nacionais / sem portagens (lado oposto ao eixo principal)
-  const noTollViaLat = midLat + dLng * 0.11;
-  const noTollViaLng = midLng - dLat * 0.11;
-  const coordsNoTollParam = paragemIntermedia
-    ? coordsParam
-    : `${origem.lng},${origem.lat};${noTollViaLng.toFixed(5)},${noTollViaLat.toFixed(5)};${destino.lng},${destino.lat}`;
-
-  const urlPrincipal = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true`;
-  const urlSemPortagens = `https://router.project-osrm.org/route/v1/driving/${coordsNoTollParam}?overview=full&geometries=geojson&steps=true`;
-  const urlSinuosa = `https://router.project-osrm.org/route/v1/driving/${coordsCurvyParam}?overview=full&geometries=geojson&steps=true`;
+  const urlPrincipal = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=3&steps=true`;
+  const urlSemPortagens = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true&exclude=toll`;
+  const urlSinuosa = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true&exclude=motorway`;
 
   const [resPrincipal, resSemPortagens, resSinuosa] = await Promise.allSettled([
     fetch(urlPrincipal).then((r) => r.json()),
@@ -472,6 +499,10 @@ export async function calcularRotasAlternativas(
           }
         : undefined;
 
+    const viasTexto = vias.join(' ').toUpperCase();
+    const detetouAutoestradaPortagem =
+      temPortagens && /\bA(1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|22|23|24|25|28|29|33|41|42)\b/.test(viasTexto);
+
     return {
       id,
       resumo: aproximacaoOffRoad
@@ -480,7 +511,7 @@ export async function calcularRotasAlternativas(
       distanciaKm,
       tempoEstimadoMin,
       atrasoTransitoMin: 0,
-      temPortagens,
+      temPortagens: detetouAutoestradaPortagem,
       indiceSinuosidade,
       incidentes: [],
       coordenadas: coordsLatLng,
@@ -497,9 +528,13 @@ export async function calcularRotasAlternativas(
     };
   };
 
-  if (resPrincipal.status === 'fulfilled' && resPrincipal.value?.routes?.length > 0) {
-    const r0 = resPrincipal.value.routes[0];
-    rotas.push(processarRotaOSRM(r0, 'rota_rapida', 'Trajeto Principal', true, 'rapida'));
+  const rotasBrutasOSRM: any[] = [];
+  if (resPrincipal.status === 'fulfilled' && Array.isArray(resPrincipal.value?.routes)) {
+    rotasBrutasOSRM.push(...resPrincipal.value.routes);
+  }
+
+  if (rotasBrutasOSRM.length > 0) {
+    rotas.push(processarRotaOSRM(rotasBrutasOSRM[0], 'rota_rapida', 'Trajeto Mais Rápido', true, 'rapida'));
   }
 
   if (resSemPortagens.status === 'fulfilled' && resSemPortagens.value?.routes?.length > 0) {
@@ -513,42 +548,46 @@ export async function calcularRotasAlternativas(
         'sem_portagens'
       )
     );
-  } else if (
-    resPrincipal.status === 'fulfilled' &&
-    resPrincipal.value?.routes?.length > 1
-  ) {
+  } else if (rotasBrutasOSRM.length > 1) {
     rotas.push(
       processarRotaOSRM(
-        resPrincipal.value.routes[1],
+        rotasBrutasOSRM[1],
         'rota_sem_portagens',
-        'Sem Portagens / Alternativa',
+        'Alternativa / Nacionais',
         false,
         'sem_portagens'
       )
     );
   }
 
-  // Rota Sinuosa (Curvy Roads)
+  // Rota Sinuosa / Touring (Curvy Roads)
   if (resSinuosa.status === 'fulfilled' && resSinuosa.value?.routes?.length > 0) {
     const rCurvy = resSinuosa.value.routes[0];
     rotas.push(
       processarRotaOSRM(
         rCurvy,
         'rota_sinuosa',
-        'Estradas Sinuosas / Passeio',
+        'Estradas Nacionais / Touring',
         false,
         'sinuosa'
       )
     );
-  } else if (
-    resPrincipal.status === 'fulfilled' &&
-    resPrincipal.value?.routes?.length > 1
-  ) {
+  } else if (rotasBrutasOSRM.length > 2) {
     rotas.push(
       processarRotaOSRM(
-        resPrincipal.value.routes[1],
+        rotasBrutasOSRM[2],
         'rota_sinuosa',
-        'Estradas Sinuosas / Alternativa',
+        'Alternativa Touring',
+        false,
+        'sinuosa'
+      )
+    );
+  } else if (rotasBrutasOSRM.length > 1) {
+    rotas.push(
+      processarRotaOSRM(
+        rotasBrutasOSRM[1],
+        'rota_sinuosa',
+        'Alternativa Touring',
         false,
         'sinuosa'
       )
@@ -559,14 +598,19 @@ export async function calcularRotasAlternativas(
     await Promise.all(
       rotas.map(async (r) => {
         const resumoTransito = await avaliarTransitoNaRota(tomtomApiKey, r.coordenadas);
-        r.atrasoTransitoMin = resumoTransito.atrasoTotalMin;
-        r.tempoEstimadoMin += resumoTransito.atrasoTotalMin;
+        const atrasoAjustadoMota = Math.round(
+          resumoTransito.atrasoTotalMin * fatorTransitoMota
+        );
+        r.atrasoTransitoMin = atrasoAjustadoMota;
+        r.tempoEstimadoMin += atrasoAjustadoMota;
         r.incidentesTransitoRota = resumoTransito.incidentes;
         r.nivelTransito = resumoTransito.nivelFluxo;
         r.incidentes = resumoTransito.incidentes.map(
           (inc) =>
             `${inc.titulo} (${inc.via}): ${inc.descricao}${
-              inc.atrasoMin > 0 ? ` [+${inc.atrasoMin} min]` : ''
+              inc.atrasoMin > 0
+                ? ` [+${Math.max(1, Math.round(inc.atrasoMin * fatorTransitoMota))}m mota / +${inc.atrasoMin}m carro]`
+                : ''
             }`
         );
       })

@@ -130,6 +130,7 @@ export async function avaliarRotasComIA(
   rotasCandidatas: RotaCandidata[],
   opcoes?: {
     veiculo?: 'mota' | 'carro';
+    perfilCondutor?: 'urban' | 'standard' | 'touring';
     toleranciaDesvioMinutos?: number;
     timeoutMs?: number;
     contextoHabitosPrompt?: string;
@@ -164,6 +165,16 @@ export async function avaliarRotasComIA(
   const climaRapida =
     rotasEnriquecidas.find((r) => r.id === rotaMaisRapida.id)?.clima_percurso || [];
 
+  const perfilCondutor = opcoes?.perfilCondutor ?? 'standard';
+  const pesoAtrasoPerfil =
+    perfilCondutor === 'urban' ? 0.45 : perfilCondutor === 'touring' ? 1.25 : 0.75;
+  const etiquetaPerfil =
+    perfilCondutor === 'urban'
+      ? 'Urban Rider'
+      : perfilCondutor === 'touring'
+      ? 'Touring'
+      : 'Standard';
+
   if (!geminiApiKey) {
     const melhorLocal =
       [...rotasEnriquecidas].sort((a, b) => {
@@ -187,34 +198,34 @@ export async function avaliarRotasComIA(
         const minDist = Math.max(1, rotaMaisRapida.distanciaKm);
         const minTempo = Math.max(1, rotaMaisRapida.tempoEstimadoMin);
         const desvioExcessivoA =
-          a.distancia_km > minDist * 1.3 || a.tempo_estimado_min > minTempo * 1.35 ? 25 : 0;
+          a.distancia_km > minDist * 1.25 || a.tempo_estimado_min > minTempo * 1.25 ? 30 : 0;
         const desvioExcessivoB =
-          b.distancia_km > minDist * 1.3 || b.tempo_estimado_min > minTempo * 1.35 ? 25 : 0;
-        const penSinuosaA = a.id === 'rota_sinuosa' ? 8 : 0;
-        const penSinuosaB = b.id === 'rota_sinuosa' ? 8 : 0;
+          b.distancia_km > minDist * 1.25 || b.tempo_estimado_min > minTempo * 1.25 ? 30 : 0;
+        const penSinuosaA = a.id === 'rota_sinuosa' ? 14 : 0;
+        const penSinuosaB = b.id === 'rota_sinuosa' ? 14 : 0;
 
         const scoreA =
           a.tempo_estimado_min +
-          a.distancia_km * 0.45 +
+          a.distancia_km * 0.5 +
           bonusHabitoA +
           desvioExcessivoA +
           penSinuosaA +
           (temCorteA ? 180 : 0) +
-          a.atraso_transito_min * 1.4 +
+          a.atraso_transito_min * pesoAtrasoPerfil +
           (chuvaA > 2 ? chuvaA * 10 : 0) +
           (ventoMaxA > 45 ? 18 : 0) +
-          Math.min(2, a.pontos_negros_ansr) * 1.5;
+          Math.min(2, a.pontos_negros_ansr) * 1.0;
         const scoreB =
           b.tempo_estimado_min +
-          b.distancia_km * 0.45 +
+          b.distancia_km * 0.5 +
           bonusHabitoB +
           desvioExcessivoB +
           penSinuosaB +
           (temCorteB ? 180 : 0) +
-          b.atraso_transito_min * 1.4 +
+          b.atraso_transito_min * pesoAtrasoPerfil +
           (chuvaB > 2 ? chuvaB * 10 : 0) +
           (ventoMaxB > 45 ? 18 : 0) +
-          Math.min(2, b.pontos_negros_ansr) * 1.5;
+          Math.min(2, b.pontos_negros_ansr) * 1.0;
         return scoreA - scoreB;
       })[0] || rotasEnriquecidas[0];
 
@@ -230,17 +241,24 @@ export async function avaliarRotasComIA(
       );
     }
 
+    const msgTransitoPerfil =
+      melhorLocal.atraso_transito_min > 0
+        ? perfilCondutor === 'urban'
+          ? `trânsito ultrapassável em modo ${etiquetaPerfil} (+${melhorLocal.atraso_transito_min} min estimados de mota)`
+          : `trânsito ajustado ao modo ${etiquetaPerfil} (+${melhorLocal.atraso_transito_min} min)`
+        : 'eixo direto e fluído';
+
     return {
       rota_escolhida_id: melhorLocal.id,
       etiqueta_curta:
-        chuvaTotal > 0 ? 'Análise Meteorológica Ativa' : 'Condições Favoráveis • Piso Seco',
-      justificacao: `${melhorLocal.resumo}: ${
         chuvaTotal > 0
-          ? 'atenção a precipitação prevista no trajeto.'
-          : 'sem chuva prevista ao longo do percurso.'
+          ? `${etiquetaPerfil} • Atenção à Chuva`
+          : `${etiquetaPerfil} • Eixo Direto Otimizado`,
+      justificacao: `${melhorLocal.resumo}: ${msgTransitoPerfil}${
+        chuvaTotal > 0 ? ', com chuva prevista no trajeto.' : '.'
       }`,
       alertas_ativos: alertas,
-      nivel_confianca: 'medio',
+      nivel_confianca: 'alto',
       clima_rota_escolhida: melhorLocal.clima_percurso,
     };
   }
@@ -249,13 +267,26 @@ export async function avaliarRotasComIA(
   const veiculo = opcoes?.veiculo ?? 'mota';
   const tolerancia = opcoes?.toleranciaDesvioMinutos ?? 20;
 
-  const systemPrompt = `És um copiloto especialista em navegação e segurança rodoviária para motociclistas (${veiculo}) em Portugal e Espanha.
-Analisa as rotas candidatas fornecidas e escolhe o percurso MAIS EFICAZ, DIRETO E LÓGICO, evitando desvios desnecessários por ruas secundárias quando a via principal está transitável.
-Regras:
-1. Prioriza sempre a rota mais rápida e direta (menor tempo_estimado_min e distancia_km coerente). NUNCA escolhas a rota sinuosa/turística ('rota_sinuosa') nem um desvio longo (>25% mais km ou >25% mais tempo) se a rota principal não tiver cortes nem engarrafamentos severos.
+  const regraPerfilPrompt =
+    perfilCondutor === 'urban'
+      ? `PERFIL ATIVO: URBAN RIDER (mota ágil sem malas laterais, filtra entre filas de trânsito com facilidade).
+- O tempo_estimado_min já reflete a agilidade da mota (~35% do atraso automóvel).
+- Comporta-te como o Waze otimizado para mota urbana: MANTÉM OS EIXOS PRINCIPAIS E DIRETO (IC, IP, Autoestradas, vias rápidas) mesmo com trânsito congestionado, porque a mota passa entre os carros e chega muito mais depressa do que fazendo desvios por ruas secundárias/localidades.
+- Só abandones o eixo principal em caso de estrada cortada, acidente bloqueante ou atraso real de mota superior a 12 minutos.`
+      : perfilCondutor === 'touring'
+      ? `PERFIL ATIVO: TOURING (mota equipada com malas laterais, bagagem e/ou passageiro — largura elevada, dificuldade em filtrar trânsito parado).
+- Trata o trânsito denso de forma prudente (quase como um automóvel): evita eixos muito congestionados ou pára-arranca apertado se houver uma alternativa fluída, segura e com bom piso dentro da tolerância de ${tolerancia} min.`
+      : `PERFIL ATIVO: STANDARD (mota diária/mista com filtragem moderada no trânsito).
+- Mantém os eixos principais e diretos estilo Waze quando o trânsito for moderado; só sugere desvio se houver corte de via, incidente grave ou atraso significativo (>8 min reais de mota).`;
+
+  const systemPrompt = `És um copiloto inteligente estilo Waze dedicado a motociclistas (${veiculo}) em Portugal e Espanha.
+${regraPerfilPrompt}
+
+Regras gerais obrigatórias:
+1. Prioriza sempre o trajeto mais lógico, direto e rápido para o perfil ${etiquetaPerfil}. NUNCA escolhas 'rota_sinuosa' nem desvios longos (>20% mais km) apenas para evitar trânsito normal de hora de ponta.
 2. NUNCA escolhas uma rota com estrada cortada/fechada se existir alternativa transitável.
-3. Só desvies da rota mais direta/lógica se houver corte de estrada, acidente grave, engarrafamento significativo (>8 min de atraso), chuva intensa (>3mm/h) ou vento forte (>45km/h), respeitando a tolerância máxima de ${tolerancia} min. Não penalizes vias principais (IC/IP/Autoestradas) apenas por terem pontos negros ANSR habituais.
-4. Menciona explicitamente na justificacao qualquer acidente, corte de via ou atraso de trânsito relevante.
+3. Não penalizes autoestradas ou vias rápidas (IC/IP) por terem pontos negros ANSR habituais.
+4. Na justificacao (1 a 2 frases curtas em Português de Portugal), explica de forma natural estilo Waze por que razão este eixo foi mantido ou desviado tendo em conta o perfil ${etiquetaPerfil}.
 5. Responde ESTRITAMENTE em JSON válido:
 {
   "rota_escolhida_id": "string",
@@ -287,6 +318,7 @@ Regras:
                   {
                     text: JSON.stringify({
                       veiculo,
+                      perfil_condutor: etiquetaPerfil,
                       habitos_condutor: opcoes?.contextoHabitosPrompt || undefined,
                       rotas_candidatas: rotasEnriquecidas,
                     }),

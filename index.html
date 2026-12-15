@@ -13,14 +13,18 @@
     <meta http-equiv="Expires" content="0" />
     <link rel="icon" type="image/png" href="./favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
-    <link rel="manifest" href="./manifest.json" />
+    <link rel="manifest" href="/motoatlas-solo/manifest.json?v=268-fix1" />
     <title>MotoAtlas Solo • Cockpit Premium, Curvas, Radares & Copiloto IA</title>
   </head>
   <body class="bg-slate-950 text-slate-50 antialiased selection:bg-amber-500 selection:text-slate-950" style="background-color:#020617;color:#f8fafc;margin:0;">
     <div id="root"></div>
     <script>
       (function () {
-        var recoveredKey = 'motoatlas_sw_recovered_v262';
+        if (window.location.pathname.indexOf('/assets') !== -1) {
+          window.location.replace('https://silvamfn-ops.github.io/motoatlas-solo/');
+          return;
+        }
+        var recoveredKey = 'motoatlas_sw_recovered_v268-fix2';
         window.addEventListener('error', function (ev) {
           var target = ev && ev.target;
           if (target && (target.tagName === 'SCRIPT' || target.tagName === 'LINK')) {
