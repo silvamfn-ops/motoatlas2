@@ -1,273 +1,219 @@
-import { extrairPontosAmostragem } from './aiRouteService';
-import { calcularDistanciaMetros, detetarPontosNegrosNaRota } from '../data/pontosNegrosPT';
+import JSZip from 'jszip';
+import { RotaCompleta, PassoManobra } from './routingService';
+import { detetarPontosNegrosNaRota, calcularDistanciaMetros } from '../data/pontosNegrosPT';
 import { detetarRadaresNaRota, RadarSINCRO, RADARES_SINCRO_PT } from '../data/radaresPT';
-import { RotaCompleta } from './routingService';
 
 export interface RotaGPXSalva {
   id: string;
   nome: string;
-  dataImportacao: string;
   distanciaKm: number;
-  coordenadas: Array<[number, number]>;
+  coordenadas: [number, number][]; // [lat, lng]
+  dataImportacao: string;
 }
 
-function construirRotaSalva(nome: string, coordenadas: Array<[number, number]>): RotaGPXSalva | null {
-  if (coordenadas.length < 2) return null;
-
-  let distMetros = 0;
-  for (let i = 1; i < coordenadas.length; i++) {
-    distMetros += calcularDistanciaMetros(
-      coordenadas[i - 1][0],
-      coordenadas[i - 1][1],
-      coordenadas[i][0],
-      coordenadas[i][1]
-    );
-  }
-
-  return {
-    id: `gpx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-    nome,
-    dataImportacao: new Date().toLocaleDateString('pt-PT'),
-    distanciaKm: Math.max(1, Math.round(distMetros / 1000)),
-    coordenadas,
-  };
-}
-
-export function parseGPXParaRota(xmlText: string, fileName: string): RotaGPXSalva | null {
+/**
+ * Faz o parse de um ficheiro GPX XML para coordenadas [lat, lng]
+ */
+export function parseGPXString(xmlText: string, nomeFicheiro: string): RotaGPXSalva | null {
   try {
     const parser = new DOMParser();
-    const doc = parser.parseFromString(xmlText, 'application/xml');
+    const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
 
-    const nameEl = doc.querySelector('trk > name, rte > name, metadata > name');
-    const nome =
-      nameEl?.textContent?.trim() ||
-      fileName.replace(/\.gpx$/i, '').replace(/[_-]+/g, ' ');
+    const nomeTag =
+      xmlDoc.querySelector('trk > name')?.textContent ||
+      xmlDoc.querySelector('rte > name')?.textContent ||
+      xmlDoc.querySelector('metadata > name')?.textContent ||
+      nomeFicheiro.replace(/\.(gpx|kmz|kml)$/i, '');
 
-    let pts = Array.from(doc.querySelectorAll('trkpt'));
-    if (pts.length === 0) {
-      pts = Array.from(doc.querySelectorAll('rtept'));
+    let pontos = Array.from(xmlDoc.querySelectorAll('trkpt'));
+    if (pontos.length === 0) {
+      pontos = Array.from(xmlDoc.querySelectorAll('rtept'));
     }
-    if (pts.length === 0) {
-      pts = Array.from(doc.querySelectorAll('wpt'));
+    if (pontos.length === 0) {
+      pontos = Array.from(xmlDoc.querySelectorAll('wpt'));
     }
 
-    const coordenadas: Array<[number, number]> = [];
-    for (const pt of pts) {
+    const coordenadas: [number, number][] = [];
+    for (const pt of pontos) {
       const lat = parseFloat(pt.getAttribute('lat') || '');
-      const lon = parseFloat(pt.getAttribute('lon') || '');
-      if (!Number.isNaN(lat) && !Number.isNaN(lon)) {
-        coordenadas.push([lat, lon]);
+      const lng = parseFloat(pt.getAttribute('lon') || '');
+      if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+        coordenadas.push([lat, lng]);
       }
     }
 
-    return construirRotaSalva(nome, coordenadas);
-  } catch {
-    return null;
-  }
-}
+    if (coordenadas.length < 2) return null;
 
-export function parseKMLParaRota(xmlText: string, fileName: string): RotaGPXSalva | null {
-  try {
-    const parser = new DOMParser();
-    const doc = parser.parseFromString(xmlText, 'application/xml');
-
-    const nameEl =
-      doc.querySelector('Document > name') ||
-      doc.querySelector('Folder > name') ||
-      doc.querySelector('Placemark > name');
-    const nome =
-      nameEl?.textContent?.trim() ||
-      fileName.replace(/\.(kml|kmz)$/i, '').replace(/[_-]+/g, ' ');
-
-    const coordenadas: Array<[number, number]> = [];
-
-    // 1. Coordenadas KML padrão (<LineString><coordinates>lon,lat,alt ...</coordinates>)
-    const coordNodes = Array.from(doc.getElementsByTagName('coordinates'));
-    for (const node of coordNodes) {
-      const raw = (node.textContent || '').trim();
-      if (!raw) continue;
-      const tokens = raw.split(/\s+/);
-      for (const token of tokens) {
-        const parts = token.split(',');
-        if (parts.length >= 2) {
-          const lon = parseFloat(parts[0]);
-          const lat = parseFloat(parts[1]);
-          if (Number.isFinite(lat) && Number.isFinite(lon)) {
-            coordenadas.push([lat, lon]);
-          }
-        }
-      }
+    let distMetros = 0;
+    for (let i = 1; i < coordenadas.length; i++) {
+      distMetros += calcularDistanciaMetros(
+        coordenadas[i - 1][0],
+        coordenadas[i - 1][1],
+        coordenadas[i][0],
+        coordenadas[i][1]
+      );
     }
 
-    // 2. Extensão Google Earth / GPS (<gx:coord>lon lat alt</gx:coord>)
-    if (coordenadas.length < 2) {
-      const gxCoords = Array.from(doc.getElementsByTagNameNS('*', 'coord'));
-      for (const node of gxCoords) {
-        const parts = (node.textContent || '').trim().split(/\s+/);
-        if (parts.length >= 2) {
-          const lon = parseFloat(parts[0]);
-          const lat = parseFloat(parts[1]);
-          if (Number.isFinite(lat) && Number.isFinite(lon)) {
-            coordenadas.push([lat, lon]);
-          }
-        }
-      }
-    }
-
-    return construirRotaSalva(nome, coordenadas);
+    return {
+      id: `gpx-${Date.now()}`,
+      nome: nomeTag.trim() || 'Rota GPX',
+      distanciaKm: Number((distMetros / 1000).toFixed(1)),
+      coordenadas,
+      dataImportacao: new Date().toLocaleDateString('pt-PT'),
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * Extrai o ficheiro .kml interno de um arquivo .kmz (ZIP) usando apenas APIs nativas do browser.
+ * Faz o parse de um ficheiro KML XML (Google Earth / Google My Maps) para coordenadas [lat, lng]
  */
-async function extrairKMLDeKMZ(buffer: ArrayBuffer): Promise<string | null> {
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(buffer);
-  const decoder = new TextDecoder('utf-8');
+export function parseKMLString(xmlText: string, nomeFicheiro: string): RotaGPXSalva | null {
+  try {
+    const parser = new DOMParser();
+    const xmlDoc = parser.parseFromString(xmlText, 'text/xml');
 
-  let offset = 0;
-  let fallbackXml: string | null = null;
+    const nomeTag =
+      xmlDoc.querySelector('Document > name')?.textContent ||
+      xmlDoc.querySelector('Folder > name')?.textContent ||
+      xmlDoc.querySelector('Placemark > name')?.textContent ||
+      nomeFicheiro.replace(/\.(kmz|kml)$/i, '');
 
-  while (offset + 30 <= bytes.length) {
-    const signature = view.getUint32(offset, true);
-    // Local file header signature: 0x04034b50
-    if (signature !== 0x04034b50) break;
+    const coordBlocks = Array.from(xmlDoc.querySelectorAll('LineString > coordinates'));
+    const blocosAlvo =
+      coordBlocks.length > 0
+        ? coordBlocks
+        : Array.from(xmlDoc.querySelectorAll('coordinates'));
 
-    const flags = view.getUint16(offset + 6, true);
-    const compression = view.getUint16(offset + 8, true);
-    let compressedSize = view.getUint32(offset + 18, true);
-    const fileNameLen = view.getUint16(offset + 26, true);
-    const extraFieldLen = view.getUint16(offset + 28, true);
-
-    const nameStart = offset + 30;
-    const nameEnd = nameStart + fileNameLen;
-    if (nameEnd > bytes.length) break;
-
-    const entryName = decoder.decode(bytes.slice(nameStart, nameEnd));
-    const dataStart = nameEnd + extraFieldLen;
-
-    // Se bit 3 de flags estiver ativo (data descriptor), procurar próxima assinatura ZIP
-    if ((flags & 0x08) !== 0 && compressedSize === 0) {
-      let scan = dataStart;
-      while (scan + 4 <= bytes.length) {
-        const sig = view.getUint32(scan, true);
-        if (sig === 0x08074b50) {
-          compressedSize = view.getUint32(scan + 8, true);
-          break;
+    const coordenadas: [number, number][] = [];
+    for (const block of blocosAlvo) {
+      const raw = (block.textContent || '').trim();
+      const tokens = raw.split(/\s+/);
+      for (const tok of tokens) {
+        const partes = tok.split(',');
+        if (partes.length >= 2) {
+          const lng = parseFloat(partes[0]);
+          const lat = parseFloat(partes[1]);
+          if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+            const anterior = coordenadas[coordenadas.length - 1];
+            if (!anterior || anterior[0] !== lat || anterior[1] !== lng) {
+              coordenadas.push([lat, lng]);
+            }
+          }
         }
-        if (sig === 0x04034b50 || sig === 0x02014b50) {
-          compressedSize = scan - dataStart;
-          break;
-        }
-        scan++;
       }
     }
 
-    const dataEnd = dataStart + compressedSize;
-    if (dataEnd > bytes.length) break;
+    if (coordenadas.length < 2) return null;
 
-    if (entryName.toLowerCase().endsWith('.kml')) {
-      const compData = bytes.slice(dataStart, dataEnd);
-      let xmlText: string | null = null;
-
-      if (compression === 0) {
-        xmlText = decoder.decode(compData);
-      } else if (compression === 8 && typeof DecompressionStream !== 'undefined') {
-        const ds = new DecompressionStream('deflate-raw');
-        const writer = ds.writable.getWriter();
-        writer.write(compData);
-        writer.close();
-        const decompressedBuf = await new Response(ds.readable).arrayBuffer();
-        xmlText = decoder.decode(decompressedBuf);
-      }
-
-      if (xmlText) {
-        if (entryName.toLowerCase() === 'doc.kml') return xmlText;
-        if (!fallbackXml) fallbackXml = xmlText;
-      }
+    let distMetros = 0;
+    for (let i = 1; i < coordenadas.length; i++) {
+      distMetros += calcularDistanciaMetros(
+        coordenadas[i - 1][0],
+        coordenadas[i - 1][1],
+        coordenadas[i][0],
+        coordenadas[i][1]
+      );
     }
 
-    offset = dataEnd;
-    if ((flags & 0x08) !== 0 && offset + 16 <= bytes.length && view.getUint32(offset, true) === 0x08074b50) {
-      offset += 16;
-    }
+    return {
+      id: `kmz-${Date.now()}`,
+      nome: nomeTag.trim() || 'Trilho KMZ',
+      distanciaKm: Number((distMetros / 1000).toFixed(1)),
+      coordenadas,
+      dataImportacao: new Date().toLocaleDateString('pt-PT'),
+    };
+  } catch {
+    return null;
   }
-
-  return fallbackXml;
 }
 
+/**
+ * Importa automaticamente ficheiros .GPX, .KML ou .KMZ (arquivo ZIP com doc.kml interno)
+ */
 export async function importarFicheiroTrilho(file: File): Promise<RotaGPXSalva | null> {
-  const lower = file.name.toLowerCase();
-  if (lower.endsWith('.kmz')) {
-    const buf = await file.arrayBuffer();
-    const kmlText = await extrairKMLDeKMZ(buf);
-    if (!kmlText) return null;
-    return parseKMLParaRota(kmlText, file.name);
+  const nomeLower = file.name.toLowerCase();
+
+  if (nomeLower.endsWith('.kmz')) {
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const kmlFile =
+        zip.file('doc.kml') ||
+        Object.values(zip.files).find((f) => !f.dir && f.name.toLowerCase().endsWith('.kml'));
+      if (!kmlFile) return null;
+      const kmlText = await kmlFile.async('string');
+      return parseKMLString(kmlText, file.name);
+    } catch {
+      return null;
+    }
   }
+
   const text = await file.text();
-  if (lower.endsWith('.kml')) {
-    return parseKMLParaRota(text, file.name);
+  if (nomeLower.endsWith('.kml')) {
+    return parseKMLString(text, file.name);
   }
-  return parseGPXParaRota(text, file.name);
+  return parseGPXString(text, file.name);
 }
 
+/**
+ * Converte uma rota GPX importada numa RotaCompleta compatível com o Cockpit Turn-by-Turn
+ */
 export function converterGPXParaRotaCompleta(
   gpx: RotaGPXSalva,
   listaRadares: RadarSINCRO[] = RADARES_SINCRO_PT
 ): RotaCompleta {
-  const tempoEstimadoMin = Math.max(5, Math.round((gpx.distanciaKm / 65) * 60));
-  const pontosNegrosRota = detetarPontosNegrosNaRota(gpx.coordenadas);
-  const radaresRota = detetarRadaresNaRota(gpx.coordenadas, listaRadares);
-  const viasPontosNegros = Array.from(new Set(pontosNegrosRota.map((p) => p.via)));
-  const coordsObj = gpx.coordenadas.map(([lat, lng]) => ({ lat, lng }));
+  const coords = gpx.coordenadas;
+  const passos: PassoManobra[] = [];
 
-  const passos = [];
-  const total = gpx.coordenadas.length;
-  const numWaypoints = Math.min(12, Math.max(2, Math.floor(total / 15)));
-  const stepIdx = Math.max(1, Math.floor((total - 1) / numWaypoints));
+  // Cria pontos de controlo a cada ~2.5 km ao longo do trilho GPX
+  const passoIntervalo = Math.max(1, Math.floor(coords.length / Math.max(2, Math.ceil(gpx.distanciaKm / 2.5))));
 
-  for (let i = 0; i < total; i += stepIdx) {
-    const isUltimo = i + stepIdx >= total - 1;
-    const proxIdx = isUltimo ? total - 1 : i + stepIdx;
+  for (let i = 0; i < coords.length; i += passoIntervalo) {
+    const proxIdx = Math.min(coords.length - 1, i + passoIntervalo);
     const dist = calcularDistanciaMetros(
-      gpx.coordenadas[i][0],
-      gpx.coordenadas[i][1],
-      gpx.coordenadas[proxIdx][0],
-      gpx.coordenadas[proxIdx][1]
+      coords[i][0],
+      coords[i][1],
+      coords[proxIdx][0],
+      coords[proxIdx][1]
     );
     passos.push({
-      instrucao: isUltimo ? 'Chegada ao fim do trilho' : 'Seguir trilho importado',
+      instrucao: i === 0 ? 'Iniciar trilho GPX' : 'Seguir o trilho GPX',
       rua: gpx.nome,
       distanciaMetros: dist,
-      tipoManobra: isUltimo ? 'arrive' : 'straight',
-      coordenada: gpx.coordenadas[proxIdx],
-      limiteViaKmh: 90,
-      faixas: [{ direcao: 'straight' as const, ativa: true }],
+      duracaoSegundos: Math.round((dist / 1000 / 65) * 3600),
+      coordenada: coords[i],
+      tipoManobra: i === 0 ? 'depart' : 'continue',
+      limiteViaKmh: 70,
     });
-    if (isUltimo) break;
   }
+
+  const ultimo = coords[coords.length - 1];
+  passos.push({
+    instrucao: 'Fim do trilho GPX',
+    rua: gpx.nome,
+    distanciaMetros: 0,
+    duracaoSegundos: 0,
+    coordenada: ultimo,
+    tipoManobra: 'arrive',
+    limiteViaKmh: 50,
+  });
 
   return {
     id: gpx.id,
-    resumo: `Trilho: ${gpx.nome}`,
-    distanciaKm: gpx.distanciaKm,
-    tempoEstimadoMin,
-    atrasoTransitoMin: 0,
-    temPortagens: false,
-    indiceSinuosidade: 75,
-    incidentes: [],
-    coordenadas: gpx.coordenadas,
+    nome: `GPX: ${gpx.nome}`,
+    resumo: gpx.nome,
     tipoVia: 'sinuosa',
+    temPortagens: false,
+    indiceSinuosidade: 85,
+    distanciaKm: gpx.distanciaKm,
+    tempoEstimadoMin: Math.max(1, Math.round((gpx.distanciaKm / 65) * 60)),
+    tempoTransitoExtraMin: 0,
+    nivelTransito: 'fluido',
+    coordenadas: coords,
     passos,
-    pontosNegrosRota,
-    radaresRota,
+    pontosNegrosRota: detetarPontosNegrosNaRota(coords),
+    radaresRota: detetarRadaresNaRota(coords, listaRadares),
     incidentesTransitoRota: [],
-    nivelTransito: 'livre',
-    pontosNegrosCount: pontosNegrosRota.length,
-    pontosNegrosVias: viasPontosNegros,
-    pontosAmostragem: extrairPontosAmostragem(coordsObj, tempoEstimadoMin, new Date()),
   };
 }

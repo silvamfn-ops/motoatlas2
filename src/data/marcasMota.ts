@@ -1,65 +1,43 @@
-export interface MarcaMotaConfig {
+export interface MarcaMotaInfo {
   id: string;
   nome: string;
-  logoPath: string;
   corPrimaria: string;
   corSecundaria: string;
   lema: string;
 }
 
-export const MARCAS_MOTA: MarcaMotaConfig[] = [
+export const MARCAS_MOTA: MarcaMotaInfo[] = [
   {
     id: 'motoatlas',
-    nome: 'MotoAtlas Original',
-    logoPath: './logos/motoatlas.png',
-    corPrimaria: '#38bdf8',
-    corSecundaria: '#f59e0b',
-    lema: 'Cockpit Premium • Curvas • Radares PT/ES',
+    nome: 'MotoAtlas Oficial',
+    corPrimaria: '#f59e0b',
+    corSecundaria: '#38bdf8',
+    lema: 'Navegação Inteligente para Motociclistas',
   },
   {
     id: 'honda',
     nome: 'Honda',
-    logoPath: './logos/honda.png',
-    corPrimaria: '#ef4444',
-    corSecundaria: '#ffffff',
-    lema: 'The Power of Dreams • Cockpit Edition',
+    corPrimaria: '#e11d48',
+    corSecundaria: '#fbbf24',
+    lema: 'The Power of Dreams',
   },
   {
     id: 'yamaha',
     nome: 'Yamaha',
-    logoPath: './logos/yamaha.png',
     corPrimaria: '#2563eb',
-    corSecundaria: '#38bdf8',
-    lema: 'Revs Your Heart • Cockpit Edition',
-  },
-  {
-    id: 'suzuki',
-    nome: 'Suzuki',
-    logoPath: './logos/suzuki.png',
-    corPrimaria: '#0284c7',
-    corSecundaria: '#facc15',
-    lema: 'Way of Life! • Cockpit Edition',
+    corSecundaria: '#f8fafc',
+    lema: 'Revs Your Heart',
   },
   {
     id: 'bmw',
     nome: 'BMW Motorrad',
-    logoPath: './logos/bmw.png',
-    corPrimaria: '#38bdf8',
-    corSecundaria: '#ef4444',
-    lema: 'Make Life a Ride • Cockpit Edition',
-  },
-  {
-    id: 'kawasaki',
-    nome: 'Kawasaki',
-    logoPath: './logos/kawasaki.png',
-    corPrimaria: '#22c55e',
-    corSecundaria: '#a3e635',
-    lema: 'Let the Good Times Roll • Cockpit Edition',
+    corPrimaria: '#0284c7',
+    corSecundaria: '#f8fafc',
+    lema: 'Make Life a Ride',
   },
   {
     id: 'ducati',
     nome: 'Ducati',
-    logoPath: './logos/ducati.png',
     corPrimaria: '#dc2626',
     corSecundaria: '#f8fafc',
     lema: 'Style • Sophistication • Performance',
@@ -67,33 +45,50 @@ export const MARCAS_MOTA: MarcaMotaConfig[] = [
   {
     id: 'ktm',
     nome: 'KTM',
-    logoPath: './logos/ktm.png',
     corPrimaria: '#f97316',
-    corSecundaria: '#ffffff',
-    lema: 'READY TO RACE • Cockpit Edition',
+    corSecundaria: '#0f172a',
+    lema: 'Ready to Race',
   },
   {
     id: 'triumph',
     nome: 'Triumph',
-    logoPath: './logos/triumph.png',
     corPrimaria: '#e2e8f0',
-    corSecundaria: '#f59e0b',
-    lema: 'For the Ride • Cockpit Edition',
+    corSecundaria: '#dc2626',
+    lema: 'For The Ride',
   },
   {
-    id: 'benelli',
-    nome: 'Benelli',
-    logoPath: './logos/benelli.png',
-    corPrimaria: '#16a34a',
+    id: 'kawasaki',
+    nome: 'Kawasaki',
+    corPrimaria: '#22c55e',
+    corSecundaria: '#0f172a',
+    lema: 'Let the Good Times Roll',
+  },
+  {
+    id: 'suzuki',
+    nome: 'Suzuki',
+    corPrimaria: '#3b82f6',
     corSecundaria: '#ef4444',
-    lema: 'Pure Passion Since 1911',
+    lema: 'Way of Life!',
   },
   {
-    id: 'cfmoto',
-    nome: 'CFMOTO',
-    logoPath: './logos/cfmoto.png',
-    corPrimaria: '#06b6d4',
-    corSecundaria: '#94a3b8',
-    lema: 'Experience More Together',
+    id: 'aprilia',
+    nome: 'Aprilia',
+    corPrimaria: '#ef4444',
+    corSecundaria: '#22c55e',
+    lema: 'Be a Racer',
+  },
+  {
+    id: 'harley',
+    nome: 'Harley-Davidson',
+    corPrimaria: '#f97316',
+    corSecundaria: '#f8fafc',
+    lema: 'All for Freedom, Freedom for All',
+  },
+  {
+    id: 'royalenfield',
+    nome: 'Royal Enfield',
+    corPrimaria: '#eab308',
+    corSecundaria: '#dc2626',
+    lema: 'Made Like a Gun',
   },
 ];

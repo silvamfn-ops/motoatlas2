@@ -1,124 +1,143 @@
 import { calcularDistanciaMetros } from '../data/pontosNegrosPT';
 import { IncidenteTransito } from './trafficService';
 
-export type NivelTrafegoLog = 'livre' | 'moderado' | 'lento' | 'parado';
-
 export interface CondicoesClimaticasLog {
   tempC: number;
   ventoKmh: number;
   humidadePct: number;
   weatherCode: number;
   estadoTexto: string;
-  pisoMolhado: boolean;
-  atualizadoEmMs: number;
+  timestampMs: number;
   lat: number;
   lng: number;
 }
 
-export function interpretarCodigoMeteoWMO(code: number): {
-  texto: string;
-  pisoMolhado: boolean;
-} {
-  if (code === 0) return { texto: 'Céu Limpo', pisoMolhado: false };
-  if (code >= 1 && code <= 3) return { texto: 'Parcialmente Nublado', pisoMolhado: false };
-  if (code === 45 || code === 48) return { texto: 'Nevoeiro', pisoMolhado: true };
-  if (code >= 51 && code <= 57) return { texto: 'Chuvisco', pisoMolhado: true };
-  if (code >= 61 && code <= 67) return { texto: 'Chuva', pisoMolhado: true };
-  if (code >= 71 && code <= 77) return { texto: 'Neve / Granizo', pisoMolhado: true };
-  if (code >= 80 && code <= 82) return { texto: 'Aguaceiros', pisoMolhado: true };
-  if (code >= 95) return { texto: 'Trovoada', pisoMolhado: true };
-  return { texto: 'Nublado', pisoMolhado: false };
+export type NivelTrafegoInstantaneo = 'fluido' | 'moderado' | 'intenso' | 'parado';
+
+export interface SnapshotTrafegoLog {
+  nivel: NivelTrafegoInstantaneo;
+  fonte: 'tomtom_live' | 'gps_fluxo';
 }
 
+export function interpretarCodigoWMO(code: number): string {
+  if (code === 0) return 'Céu limpo';
+  if (code === 1 || code === 2) return 'Pouco nublado';
+  if (code === 3) return 'Nublado';
+  if (code === 45 || code === 48) return 'Nevoeiro';
+  if (code >= 51 && code <= 57) return 'Chuvisco';
+  if (code >= 61 && code <= 67) return 'Chuva';
+  if (code >= 71 && code <= 77) return 'Neve';
+  if (code >= 80 && code <= 82) return 'Aguaceiros';
+  if (code >= 95) return 'Trovoada';
+  return 'Variável';
+}
+
+/**
+ * Consulta ligeira à Open-Meteo (gratuita e sem API key) para registar temperatura,
+ * vento, humidade e estado do tempo durante o passeio.
+ */
 export async function obterClimaAtualOpenMeteo(
   lat: number,
   lng: number
 ): Promise<CondicoesClimaticasLog | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4500);
-
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(
       4
-    )}&longitude=${lng.toFixed(
-      4
-    )}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto`;
-
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timeout);
+    )}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`;
+    const res = await fetch(url);
     if (!res.ok) return null;
-
     const data = await res.json();
     const cur = data?.current;
-    if (!cur || typeof cur.temperature_2m !== 'number') return null;
+    if (!cur) return null;
 
-    const weatherCode = typeof cur.weather_code === 'number' ? cur.weather_code : 1;
-    const { texto, pisoMolhado } = interpretarCodigoMeteoWMO(weatherCode);
+    const tempC = Math.round(Number(cur.temperature_2m ?? 18));
+    const ventoKmh = Math.round(Number(cur.wind_speed_10m ?? 10));
+    const humidadePct = Math.round(Number(cur.relative_humidity_2m ?? 60));
+    const weatherCode = Number(cur.weather_code ?? 0);
 
     return {
-      tempC: Number(cur.temperature_2m.toFixed(1)),
-      ventoKmh: Math.round(typeof cur.wind_speed_10m === 'number' ? cur.wind_speed_10m : 0),
-      humidadePct: Math.round(
-        typeof cur.relative_humidity_2m === 'number' ? cur.relative_humidity_2m : 50
-      ),
+      tempC,
+      ventoKmh,
+      humidadePct,
       weatherCode,
-      estadoTexto: texto,
-      pisoMolhado,
-      atualizadoEmMs: Date.now(),
+      estadoTexto: interpretarCodigoWMO(weatherCode),
+      timestampMs: Date.now(),
       lat,
       lng,
     };
   } catch {
-    clearTimeout(timeout);
     return null;
   }
 }
 
+/**
+ * Classifica o nível de trânsito no ponto GPS atual combinando incidentes TomTom Live
+ * (quando disponíveis) com o rácio entre velocidade real e limite da via.
+ */
 export function avaliarTrafegoInstantaneo(params: {
   lat: number;
   lng: number;
   speedKmh: number;
   limiteViaKmh: number;
-  incidentesProximos: IncidenteTransito[];
-  nivelRota?: NivelTrafegoLog;
-  temTomTom: boolean;
-}): { nivel: NivelTrafegoLog; fonte: 'TomTom Live' | 'Inferência Local'; atrasoMin: number } {
-  const { lat, lng, speedKmh, limiteViaKmh, incidentesProximos, nivelRota, temTomTom } = params;
+  incidentesProximos?: IncidenteTransito[];
+  nivelRota?: 'fluido' | 'moderado' | 'intenso';
+  temTomTom?: boolean;
+}): SnapshotTrafegoLog {
+  const {
+    lat,
+    lng,
+    speedKmh,
+    limiteViaKmh,
+    incidentesProximos = [],
+    nivelRota,
+    temTomTom = false,
+  } = params;
 
-  if (temTomTom && incidentesProximos.length > 0) {
-    const imediatos = incidentesProximos.filter(
-      (inc) => calcularDistanciaMetros(lat, lng, inc.lat, inc.lng) <= 1200
-    );
-    if (imediatos.length > 0) {
-      const atraso = imediatos.reduce((acc, i) => acc + i.atrasoMin, 0);
-      const temCorte = imediatos.some((i) => i.tipo === 'corte_estrada');
-      const temAcidente = imediatos.some((i) => i.tipo === 'acidente');
-      if (temCorte || atraso >= 15 || speedKmh <= 12) {
-        return { nivel: 'parado', fonte: 'TomTom Live', atrasoMin: atraso };
-      }
-      if (temAcidente || atraso >= 6 || speedKmh <= 35) {
-        return { nivel: 'lento', fonte: 'TomTom Live', atrasoMin: atraso };
-      }
-      return { nivel: 'moderado', fonte: 'TomTom Live', atrasoMin: atraso };
+  const limiteRef = Math.max(30, limiteViaKmh || 50);
+
+  // 1. Verificar se há incidente TomTom Live a menos de 900m da mota
+  let incidentePerto: IncidenteTransito | null = null;
+  let menorDist = Infinity;
+  for (const inc of incidentesProximos) {
+    const d = calcularDistanciaMetros(lat, lng, inc.lat, inc.lng);
+    if (d <= 900 && d < menorDist) {
+      menorDist = d;
+      incidentePerto = inc;
     }
   }
 
-  const refLimite = Math.max(40, limiteViaKmh || 50);
-  const ratio = speedKmh / refLimite;
-
-  if (speedKmh <= 8) {
-    return { nivel: 'parado', fonte: 'Inferência Local', atrasoMin: 0 };
-  }
-  if (ratio < 0.35 && refLimite >= 70) {
-    return { nivel: 'lento', fonte: 'Inferência Local', atrasoMin: 0 };
-  }
-  if (ratio < 0.55 && refLimite >= 80) {
-    return { nivel: 'moderado', fonte: 'Inferência Local', atrasoMin: 0 };
-  }
-
-  if (temTomTom && nivelRota && nivelRota !== 'livre') {
-    return { nivel: nivelRota, fonte: 'TomTom Live', atrasoMin: 0 };
+  if (incidentePerto) {
+    if (
+      incidentePerto.tipo === 'estrada_cortada' ||
+      incidentePerto.tipo === 'acidente' ||
+      speedKmh <= 12
+    ) {
+      return { nivel: 'parado', fonte: 'tomtom_live' };
+    }
+    if (incidentePerto.gravidade === 'critica' || incidentePerto.gravidade === 'alta') {
+      return { nivel: 'intenso', fonte: 'tomtom_live' };
+    }
+    return { nivel: 'moderado', fonte: 'tomtom_live' };
   }
 
-  return { nivel: 'livre', fonte: 'Inferência Local', atrasoMin: 0 };
+  // 2. Inferência passiva pelo fluxo de velocidade real vs limite legal da estrada
+  const racio = speedKmh / limiteRef;
+  let nivel: NivelTrafegoInstantaneo = 'fluido';
+
+  if (speedKmh <= 6 && limiteRef >= 50) {
+    nivel = 'parado';
+  } else if (racio < 0.35 && limiteRef >= 50) {
+    nivel = 'intenso';
+  } else if (racio < 0.6 && limiteRef >= 50) {
+    nivel = 'moderado';
+  } else if (nivelRota === 'intenso' && racio < 0.75) {
+    nivel = 'intenso';
+  } else if (nivelRota === 'moderado' && racio < 0.8) {
+    nivel = 'moderado';
+  }
+
+  return {
+    nivel,
+    fonte: temTomTom ? 'tomtom_live' : 'gps_fluxo',
+  };
 }

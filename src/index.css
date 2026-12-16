@@ -1,121 +1,20 @@
-@import 'maplibre-gl/dist/maplibre-gl.css';
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-input,
-select,
-textarea {
-  background-color: #0f172a !important;
-  color: #f8fafc !important;
-  border: 2px solid #475569 !important;
-  font-size: 16px !important;
-  font-weight: 600 !important;
-  min-height: 50px;
-}
-
-input::placeholder,
-textarea::placeholder {
-  color: #94a3b8 !important;
-  opacity: 1 !important;
-  font-weight: 500 !important;
-}
-
-input:focus,
-select:focus,
-textarea:focus {
-  border-color: #f59e0b !important;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25) !important;
-  outline: none !important;
-}
-
-select option {
-  background-color: #0f172a !important;
-  color: #f8fafc !important;
-  font-size: 16px !important;
-}
-
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
-}
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-.maplibregl-map,
-.maplibregl-canvas-container,
-.maplibregl-canvas {
-  font-family: inherit;
-  width: 100% !important;
-  height: 100% !important;
-  background: #020617 !important;
-  touch-action: none !important;
-  -ms-touch-action: none !important;
-}
-
-.maplibregl-ctrl-attrib {
-  font-size: 10px !important;
-  background: rgba(2, 6, 23, 0.7) !important;
-  color: #94a3b8 !important;
-}
-.maplibregl-ctrl-attrib a {
-  color: #cbd5e1 !important;
-}
-
-.maplibregl-popup-content {
-  background: #0f172a !important;
-  color: #f8fafc !important;
-  border: 1.5px solid #475569 !important;
-  border-radius: 14px !important;
-  padding: 10px 12px !important;
-  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.75) !important;
-}
-.maplibregl-popup-tip {
-  border-top-color: #0f172a !important;
-  border-bottom-color: #0f172a !important;
-}
-.maplibregl-popup-close-button {
-  color: #94a3b8 !important;
-  font-size: 18px !important;
-  padding: 2px 6px !important;
-}
-
-@keyframes pulseSlow {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.03); opacity: 0.92; }
-}
-.animate-logo-pulse {
-  animation: pulseSlow 2.2s ease-in-out infinite;
-}
-
 html,
-body {
-  height: auto;
-  min-height: 100%;
-  width: 100%;
+body,
+#root {
+  height: 100%;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
   background-color: #020617;
+  color: #f8fafc;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  -webkit-tap-highlight-color: transparent;
 }
 
-#root {
-  min-height: 100%;
-  width: 100%;
-}
-
-.safe-top-hud {
-  top: max(0.5rem, env(safe-area-inset-top, 0.5rem));
-}
-
-.safe-bottom-hud {
-  padding-bottom: max(0.375rem, env(safe-area-inset-bottom, 0.375rem));
-}
-
-/* Bloqueio visual de orientação para dispositivos iOS/WebView que ignoram screen.orientation.lock() */
+/* Fixação forçada da orientação (Landscape / Portrait) em navegadores móveis que bloqueiam screen.orientation.lock */
 @media screen and (orientation: portrait) {
   html[data-forced-orientation="landscape"] body {
     position: fixed;
@@ -125,8 +24,7 @@ body {
     height: 100vw;
     transform: rotate(90deg);
     transform-origin: top left;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
   }
 }
 
@@ -139,7 +37,42 @@ body {
     height: 100vw;
     transform: rotate(-90deg);
     transform-origin: top left;
-    overflow-y: auto;
-    overflow-x: hidden;
+    overflow: hidden;
   }
+}
+
+/* Garantir que todos os campos de formulário (inputs e selects) têm sempre letras claras sobre fundo escuro */
+input,
+select,
+textarea {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+  border: 2px solid #475569 !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  min-height: 50px;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none !important;
+  border-color: #f59e0b !important;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25) !important;
+}
+
+/* MapLibre GL Dark Controls */
+.maplibregl-ctrl-attrib {
+  background-color: rgba(15, 23, 42, 0.78) !important;
+  color: #cbd5e1 !important;
+  font-size: 10px !important;
+}
+.maplibregl-ctrl-attrib a {
+  color: #38bdf8 !important;
 }

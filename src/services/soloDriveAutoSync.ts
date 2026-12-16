@@ -1,303 +1,354 @@
-import {
-  autenticarGoogleDrive,
-  arquivarGpxNoDrive,
-  descarregarConteudoGpxDrive,
-  obterOuCriarPastaDrive,
-} from './googleDriveGpxService';
-import {
-  carregarPerfilHabitos,
-  guardarPerfilHabitos,
-  PerfilHabitosConducao,
-} from './habitLearningService';
 import { gerarConteudoGPX, ViagemGravada } from './telemetryService';
 
-const STORAGE_KEYS = {
-  CLIENT_ID: 'motoatlas_gdrive_client_id',
-  FOLDER_NAME: 'motoatlas_gdrive_folder',
-  TOKEN: 'motoatlas_gdrive_token',
-  TOKEN_EXPIRY: 'motoatlas_gdrive_token_expiry',
-  PENDING_QUEUE: 'motoatlas_gdrive_pending_gpx',
-  AUTO_SYNC_ENABLED: 'motoatlas_gdrive_auto_sync',
-};
+const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const CFG_KEY = 'motoatlas_solo_drive_cfg_v1';
+const QUEUE_KEY = 'motoatlas_solo_drive_queue_v1';
+const TOKEN_KEY = 'motoatlas_solo_drive_token_v1';
 
-const HABITOS_DRIVE_FILENAME = 'motoatlas_habitos_eta.json';
-
-export interface PendingGpxUpload {
-  tripId?: string;
-  fileName: string;
-  xmlContent: string;
-  createdAt: number;
-}
-
-export interface DriveSyncConfig {
+export interface ConfigDriveSolo {
   clientId: string;
   folderName: string;
   autoSyncEnabled: boolean;
+  lastSyncedAt?: string;
+}
+
+interface TokenArmazenado {
+  accessToken: string;
+  expiresAt: number;
+}
+
+export interface ItemFilaDrive {
+  id: string;
+  fileName: string;
+  gpxContent: string;
+  createdAt: string;
+}
+
+export type EstadoSyncDriveViagem = 'enviado' | 'pendente' | 'desativado' | 'erro';
+
+export function obterConfiguracaoDriveSolo(): ConfigDriveSolo & {
   isConnected: boolean;
   pendingCount: number;
-}
-
-export type EstadoSyncDriveViagem = 'enviado' | 'pendente' | 'desativado';
-
-export function gerarNomeFicheiroGpxDrive(viagem: ViagemGravada): string {
-  const baseDate = viagem.inicioIso ? new Date(viagem.inicioIso) : new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const dataPrefix = `${baseDate.getFullYear()}-${pad(baseDate.getMonth() + 1)}-${pad(
-    baseDate.getDate()
-  )}_${pad(baseDate.getHours())}h${pad(baseDate.getMinutes())}`;
-
-  const tituloLimpo = viagem.nome
-    .replace(/\[.*?\]/g, '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_|_$/g, '')
-    .slice(0, 36);
-
-  return `${dataPrefix}_${tituloLimpo || 'Solo'}.gpx`;
-}
-
-export function obterConfiguracaoDriveSolo(): DriveSyncConfig {
-  const clientId = localStorage.getItem(STORAGE_KEYS.CLIENT_ID) || '';
-  const folderName = localStorage.getItem(STORAGE_KEYS.FOLDER_NAME) || 'MotoAtlas_Logs';
-  const autoSyncEnabled = localStorage.getItem(STORAGE_KEYS.AUTO_SYNC_ENABLED) !== 'false';
-  const token = localStorage.getItem(STORAGE_KEYS.TOKEN);
-  let fila: PendingGpxUpload[] = [];
+} {
+  let cfg: ConfigDriveSolo = {
+    clientId: '',
+    folderName: 'MotoAtlas_Logs',
+    autoSyncEnabled: false,
+  };
   try {
-    fila = JSON.parse(localStorage.getItem(STORAGE_KEYS.PENDING_QUEUE) || '[]');
-  } catch {
-    fila = [];
-  }
+    const raw = localStorage.getItem(CFG_KEY);
+    if (raw) {
+      cfg = { ...cfg, ...JSON.parse(raw) };
+    }
+  } catch {}
+
+  const token = obterTokenValido();
+  const fila = obterFilaPendenteDrive();
 
   return {
-    clientId,
-    folderName,
-    autoSyncEnabled,
-    isConnected: Boolean(clientId && token),
-    pendingCount: Array.isArray(fila) ? fila.length : 0,
+    ...cfg,
+    isConnected: Boolean(token),
+    pendingCount: fila.length,
   };
 }
 
 export function guardarConfiguracaoDriveSolo(
   clientId: string,
-  nomePasta = 'MotoAtlas_Logs',
-  autoSyncEnabled = true
-): void {
-  localStorage.setItem(STORAGE_KEYS.CLIENT_ID, clientId.trim());
-  localStorage.setItem(STORAGE_KEYS.FOLDER_NAME, nomePasta.trim() || 'MotoAtlas_Logs');
-  localStorage.setItem(STORAGE_KEYS.AUTO_SYNC_ENABLED, String(autoSyncEnabled));
+  folderName: string,
+  autoSyncEnabled: boolean
+) {
+  const atual = obterConfiguracaoDriveSolo();
+  const novo: ConfigDriveSolo = {
+    clientId: clientId.trim(),
+    folderName: folderName.trim() || 'MotoAtlas_Logs',
+    autoSyncEnabled,
+    lastSyncedAt: atual.lastSyncedAt,
+  };
+  localStorage.setItem(CFG_KEY, JSON.stringify(novo));
 }
 
-export async function ligarContaGoogleDriveSolo(clientId: string): Promise<void> {
-  const cleanId = clientId.trim();
-  if (!cleanId) {
-    throw new Error('Introduz o Google OAuth Client ID antes de ligar.');
+function obterTokenValido(): string | null {
+  try {
+    const raw = localStorage.getItem(TOKEN_KEY);
+    if (!raw) return null;
+    const parsed: TokenArmazenado = JSON.parse(raw);
+    if (!parsed.accessToken || Date.now() >= parsed.expiresAt - 60_000) {
+      return null;
+    }
+    return parsed.accessToken;
+  } catch {
+    return null;
   }
-  localStorage.setItem(STORAGE_KEYS.CLIENT_ID, cleanId);
-  const token = await autenticarGoogleDrive(cleanId, true);
-  localStorage.setItem(STORAGE_KEYS.TOKEN, token);
-  localStorage.setItem(STORAGE_KEYS.TOKEN_EXPIRY, String(Date.now() + 3600 * 1000));
-  await sincronizarHabitosComDrive(token);
-  await sincronizarPendentesDrive();
 }
 
-export function desligarContaGoogleDriveSolo(): void {
-  localStorage.removeItem(STORAGE_KEYS.TOKEN);
-  localStorage.removeItem(STORAGE_KEYS.TOKEN_EXPIRY);
+function guardarToken(accessToken: string, expiresInSec = 3500) {
+  const obj: TokenArmazenado = {
+    accessToken,
+    expiresAt: Date.now() + expiresInSec * 1000,
+  };
+  localStorage.setItem(TOKEN_KEY, JSON.stringify(obj));
 }
 
-async function obterTokenValido(): Promise<string> {
-  const clientId = localStorage.getItem(STORAGE_KEYS.CLIENT_ID);
-  if (!clientId) {
-    throw new Error('Client ID do Google Drive não configurado.');
+export function desligarContaGoogleDriveSolo() {
+  localStorage.removeItem(TOKEN_KEY);
+  const cfg = obterConfiguracaoDriveSolo();
+  guardarConfiguracaoDriveSolo(cfg.clientId, cfg.folderName, false);
+}
+
+function obterFilaPendenteDrive(): ItemFilaDrive[] {
+  try {
+    const raw = localStorage.getItem(QUEUE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function guardarFilaPendenteDrive(lista: ItemFilaDrive[]) {
+  localStorage.setItem(QUEUE_KEY, JSON.stringify(lista.slice(0, 30)));
+}
+
+function carregarScriptGIS(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (typeof window !== 'undefined' && (window as any).google?.accounts?.oauth2) {
+      resolve();
+      return;
+    }
+    const existente = document.querySelector('script[src="https://accounts.google.com/gsi/client"]');
+    if (existente) {
+      existente.addEventListener('load', () => resolve());
+      existente.addEventListener('error', () => reject(new Error('Falha ao carregar Google Identity Services')));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('Sem acesso à rede para carregar autenticação Google'));
+    document.head.appendChild(script);
+  });
+}
+
+export async function ligarContaGoogleDriveSolo(clientId: string): Promise<string> {
+  const cid = clientId.trim();
+  if (!cid) {
+    throw new Error('Insere primeiro o Google OAuth Client ID.');
+  }
+  await carregarScriptGIS();
+
+  return new Promise((resolve, reject) => {
+    const googleObj = (window as any).google;
+    if (!googleObj?.accounts?.oauth2) {
+      reject(new Error('API OAuth Google indisponível neste navegador.'));
+      return;
+    }
+
+    const tokenClient = googleObj.accounts.oauth2.initTokenClient({
+      client_id: cid,
+      scope: DRIVE_SCOPE,
+      callback: (resp: any) => {
+        if (resp?.error) {
+          reject(new Error(resp.error_description || resp.error || 'Autorização recusada'));
+          return;
+        }
+        if (resp?.access_token) {
+          guardarToken(resp.access_token, Number(resp.expires_in || 3500));
+          resolve(resp.access_token);
+        } else {
+          reject(new Error('Token não devolvido pelo Google.'));
+        }
+      },
+    });
+
+    tokenClient.requestAccessToken({ prompt: 'consent' });
+  });
+}
+
+async function obterOuCriarPastaDrive(accessToken: string, folderName: string): Promise<string> {
+  const nomeSeguro = folderName.replace(/'/g, "\\'");
+  const q = encodeURIComponent(
+    `name = '${nomeSeguro}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`
+  );
+  const resBusca = await fetch(
+    `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&spaces=drive`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }
+  );
+  if (!resBusca.ok) {
+    throw new Error(`Erro Drive API (${resBusca.status})`);
+  }
+  const dadosBusca = await resBusca.json();
+  if (dadosBusca.files && dadosBusca.files.length > 0) {
+    return dadosBusca.files[0].id;
   }
 
-  const cachedToken = localStorage.getItem(STORAGE_KEYS.TOKEN);
-  const expiry = Number(localStorage.getItem(STORAGE_KEYS.TOKEN_EXPIRY) || 0);
-
-  if (cachedToken && Date.now() < expiry - 120_000) {
-    return cachedToken;
+  const resCriar = await fetch('https://www.googleapis.com/drive/v3/files', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: folderName,
+      mimeType: 'application/vnd.google-apps.folder',
+    }),
+  });
+  if (!resCriar.ok) {
+    throw new Error(`Não foi possível criar pasta (${resCriar.status})`);
   }
+  const pastaCriada = await resCriar.json();
+  return pastaCriada.id;
+}
 
-  const novoToken = await autenticarGoogleDrive(clientId, false);
-  localStorage.setItem(STORAGE_KEYS.TOKEN, novoToken);
-  localStorage.setItem(STORAGE_KEYS.TOKEN_EXPIRY, String(Date.now() + 3600 * 1000));
-  return novoToken;
+async function enviarFicheiroGPXDrive(
+  accessToken: string,
+  folderName: string,
+  fileName: string,
+  gpxContent: string
+): Promise<void> {
+  const folderId = await obterOuCriarPastaDrive(accessToken, folderName);
+
+  const boundary = '-------MotoAtlasBoundary' + Date.now();
+  const metadata = JSON.stringify({
+    name: fileName,
+    mimeType: 'application/gpx+xml',
+    parents: [folderId],
+  });
+
+  const body =
+    `--${boundary}\r\n` +
+    `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+    `${metadata}\r\n` +
+    `--${boundary}\r\n` +
+    `Content-Type: application/gpx+xml; charset=UTF-8\r\n\r\n` +
+    `${gpxContent}\r\n` +
+    `--${boundary}--`;
+
+  const resUpload = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': `multipart/related; boundary=${boundary}`,
+      },
+      body,
+    }
+  );
+
+  if (!resUpload.ok) {
+    throw new Error(`Falha upload GPX (${resUpload.status})`);
+  }
+}
+
+export function gerarNomeFicheiroGPXDrive(viagem: ViagemGravada): string {
+  const dt = new Date(viagem.inicioISO || Date.now());
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mm = String(dt.getMinutes()).padStart(2, '0');
+  const slug = viagem.nome
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 32);
+
+  return `MotoAtlas_${y}-${m}-${d}_${hh}h${mm}_${slug || 'Passeio'}.gpx`;
 }
 
 /**
- * Sincroniza o ficheiro JSON de aprendizagem local de ETA/Hábitos com a pasta do Google Drive
- * (faz backup se o local for mais recente, ou restaura se o Drive tiver mais viagens).
+ * Exporta automaticamente o GPX da viagem terminada para o Google Drive.
+ * Se não houver rede ou o token tiver expirado em viagem, guarda numa fila offline segura
+ * e sincroniza automaticamente assim que a ligação voltar.
  */
-export async function sincronizarHabitosComDrive(tokenOverride?: string): Promise<void> {
-  try {
-    if (!navigator.onLine) return;
-    const config = obterConfiguracaoDriveSolo();
-    if (!config.clientId) return;
-
-    const token = tokenOverride || (await obterTokenValido());
-    const folderId = await obterOuCriarPastaDrive(token, config.folderName);
-
-    const q = encodeURIComponent(
-      `name='${HABITOS_DRIVE_FILENAME}' and '${folderId}' in parents and trashed=false`
-    );
-    const searchRes = await fetch(
-      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=2`,
-      { headers: { Authorization: `Bearer ${token}` } }
-    );
-    if (!searchRes.ok) return;
-
-    const searchData = await searchRes.json();
-    const existingFile = Array.isArray(searchData.files) ? searchData.files[0] : null;
-    const perfilLocal = carregarPerfilHabitos();
-
-    if (existingFile?.id) {
-      try {
-        const conteudoRemoto = await descarregarConteudoGpxDrive(token, existingFile.id);
-        const perfilRemoto = JSON.parse(conteudoRemoto) as PerfilHabitosConducao;
-        if (
-          perfilRemoto &&
-          typeof perfilRemoto.totalViagensAnalisadas === 'number' &&
-          perfilRemoto.totalViagensAnalisadas > perfilLocal.totalViagensAnalisadas
-        ) {
-          guardarPerfilHabitos(perfilRemoto);
-          return;
-        }
-      } catch {}
-    }
-
-    if (perfilLocal.totalViagensAnalisadas === 0 && !existingFile) return;
-
-    const jsonBody = JSON.stringify(perfilLocal, null, 2);
-    if (existingFile?.id) {
-      await fetch(
-        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
-          existingFile.id
-        )}?uploadType=media`,
-        {
-          method: 'PATCH',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-          },
-          body: jsonBody,
-        }
-      );
-    } else {
-      const boundary = '-------motoatlas_habitos_boundary_4412';
-      const metadata = {
-        name: HABITOS_DRIVE_FILENAME,
-        parents: [folderId],
-        mimeType: 'application/json',
-      };
-      const multipart =
-        `--${boundary}\r\n` +
-        `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
-        `${JSON.stringify(metadata)}\r\n` +
-        `--${boundary}\r\n` +
-        `Content-Type: application/json\r\n\r\n` +
-        `${jsonBody}\r\n` +
-        `--${boundary}--`;
-
-      await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': `multipart/related; boundary=${boundary}`,
-        },
-        body: multipart,
-      });
-    }
-  } catch {
-    // Nunca bloqueia o fluxo offline local
-  }
-}
-
 export async function exportarViagemAutomaticoParaDrive(
   viagem: ViagemGravada
-): Promise<{ status: EstadoSyncDriveViagem; fileName?: string; erro?: string }> {
-  const config = obterConfiguracaoDriveSolo();
-  if (!config.autoSyncEnabled || !config.clientId) {
+): Promise<{ status: EstadoSyncDriveViagem; fileName?: string }> {
+  const cfg = obterConfiguracaoDriveSolo();
+  if (!cfg.autoSyncEnabled || !cfg.clientId) {
     return { status: 'desativado' };
   }
 
-  const fileName = gerarNomeFicheiroGpxDrive(viagem);
-  const gpxXmlContent = gerarConteudoGPX(viagem);
+  const fileName = gerarNomeFicheiroGPXDrive(viagem);
+  const gpxContent = gerarConteudoGPX(viagem);
 
-  try {
-    if (!navigator.onLine) {
-      throw new Error('Sem ligação à internet');
-    }
+  // Primeiro tenta esvaziar eventual fila acumulada offline
+  await sincronizarPendentesDrive();
 
-    const token = await obterTokenValido();
-    await arquivarGpxNoDrive(token, config.folderName, fileName, gpxXmlContent);
-    void sincronizarHabitosComDrive(token);
-
-    return { status: 'enviado', fileName };
-  } catch (err: any) {
-    guardarNaFilaPendente(viagem.id, fileName, gpxXmlContent);
-    return {
-      status: 'pendente',
+  const token = obterTokenValido();
+  if (!token || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    const fila = obterFilaPendenteDrive();
+    fila.unshift({
+      id: viagem.id,
       fileName,
-      erro: err?.message || 'Falha na sincronização imediata',
-    };
+      gpxContent,
+      createdAt: new Date().toISOString(),
+    });
+    guardarFilaPendenteDrive(fila);
+    return { status: 'pendente', fileName };
   }
-}
 
-function guardarNaFilaPendente(tripId: string, fileName: string, xmlContent: string): void {
-  let fila: PendingGpxUpload[] = [];
   try {
-    fila = JSON.parse(localStorage.getItem(STORAGE_KEYS.PENDING_QUEUE) || '[]');
+    await enviarFicheiroGPXDrive(token, cfg.folderName, fileName, gpxContent);
+    localStorage.setItem(
+      CFG_KEY,
+      JSON.stringify({
+        clientId: cfg.clientId,
+        folderName: cfg.folderName,
+        autoSyncEnabled: cfg.autoSyncEnabled,
+        lastSyncedAt: new Date().toISOString(),
+      })
+    );
+    return { status: 'enviado', fileName };
   } catch {
-    fila = [];
-  }
-  if (!fila.some((item) => item.fileName === fileName || (tripId && item.tripId === tripId))) {
-    fila.push({ tripId, fileName, xmlContent, createdAt: Date.now() });
-    localStorage.setItem(STORAGE_KEYS.PENDING_QUEUE, JSON.stringify(fila));
+    const fila = obterFilaPendenteDrive();
+    fila.unshift({
+      id: viagem.id,
+      fileName,
+      gpxContent,
+      createdAt: new Date().toISOString(),
+    });
+    guardarFilaPendenteDrive(fila);
+    return { status: 'pendente', fileName };
   }
 }
 
 export async function sincronizarPendentesDrive(): Promise<number> {
-  let fila: PendingGpxUpload[] = [];
-  try {
-    fila = JSON.parse(localStorage.getItem(STORAGE_KEYS.PENDING_QUEUE) || '[]');
-  } catch {
-    fila = [];
-  }
-  if (!Array.isArray(fila) || fila.length === 0 || !navigator.onLine) return 0;
+  const cfg = obterConfiguracaoDriveSolo();
+  const token = obterTokenValido();
+  const fila = obterFilaPendenteDrive();
 
-  const nomePasta = localStorage.getItem(STORAGE_KEYS.FOLDER_NAME) || 'MotoAtlas_Logs';
-  let enviados = 0;
-  const restantes: PendingGpxUpload[] = [];
-
-  try {
-    const token = await obterTokenValido();
-    for (const item of fila) {
-      try {
-        await arquivarGpxNoDrive(token, nomePasta, item.fileName, item.xmlContent);
-        enviados++;
-      } catch {
-        restantes.push(item);
-      }
-    }
-    if (enviados > 0) {
-      void sincronizarHabitosComDrive(token);
-    }
-  } catch {
+  if (!token || fila.length === 0 || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
     return 0;
   }
 
-  localStorage.setItem(STORAGE_KEYS.PENDING_QUEUE, JSON.stringify(restantes));
-  return enviados;
-}
+  const restantes: ItemFilaDrive[] = [];
+  let enviados = 0;
 
-if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => {
-    sincronizarPendentesDrive();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      sincronizarPendentesDrive();
+  for (const item of fila) {
+    try {
+      await enviarFicheiroGPXDrive(token, cfg.folderName, item.fileName, item.gpxContent);
+      enviados++;
+    } catch {
+      restantes.push(item);
     }
-  });
+  }
+
+  guardarFilaPendenteDrive(restantes);
+  if (enviados > 0) {
+    localStorage.setItem(
+      CFG_KEY,
+      JSON.stringify({
+        clientId: cfg.clientId,
+        folderName: cfg.folderName,
+        autoSyncEnabled: cfg.autoSyncEnabled,
+        lastSyncedAt: new Date().toISOString(),
+      })
+    );
+  }
+  return enviados;
 }

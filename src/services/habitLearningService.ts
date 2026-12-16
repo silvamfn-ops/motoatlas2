@@ -1,255 +1,246 @@
-import { calcularDistanciaMetros } from '../data/pontosNegrosPT';
 import { ViagemGravada } from './telemetryService';
 
-export interface PadraoCorredorHabitual {
+export interface CorredorHabitual {
   id: string;
   destinoChave: string;
   viasFrequentes: string[];
   totalViagens: number;
-  tempoMedioRealMin: number;
-  velocidadeMediaRealKmh: number;
-  faixasHorarias: Record<string, number>; // ex: "07-10": 4, "17-20": 7
-  diasSemana: Record<number, number>; // 0=Dom .. 6=Sáb
-  ultimaViagemISO: string;
+  duracaoMediaMin: number;
+  velocidadeMediaKmh: number;
+  faixasHorarias: {
+    manha: number; // 06h-12h
+    tarde: number; // 12h-19h
+    noite: number; // 19h-06h
+  };
+  ultimaDataISO: string;
 }
 
 export interface PerfilHabitosConducao {
-  versao: 1;
+  versao: number;
   totalViagensAnalisadas: number;
   totalKmAnalisados: number;
   velocidadeCruzeiroGlobalKmh: number;
-  corredores: PadraoCorredorHabitual[];
-  zonasAtencaoPessoal: Array<{
-    lat: number;
-    lng: number;
-    ocorrencias: number;
-    motivo: string;
-  }>;
+  indiceSuavidadeTravagem: number; // 0..100 (100 = condução muito fluida)
+  corredores: CorredorHabitual[];
+}
+
+export interface ContextoHabitosRota {
+  resumoPrompt: string;
+  alertaPreventivo: string | null;
+  viasPreferidas: string[];
+  corredorReconhecido: CorredorHabitual | null;
 }
 
 const STORAGE_KEY_HABITOS = 'motoatlas_habitos_conducao_v1';
 
-function obterFaixaHoraria(date: Date): string {
-  const h = date.getHours();
-  if (h >= 6 && h < 10) return '06h-10h (Manhã)';
-  if (h >= 10 && h < 14) return '10h-14h (Meio-dia)';
-  if (h >= 14 && h < 17) return '14h-17h (Tarde)';
-  if (h >= 17 && h < 21) return '17h-21h (Final de Tarde)';
-  return '21h-06h (Noite)';
+const PERFIL_INICIAL: PerfilHabitosConducao = {
+  versao: 1,
+  totalViagensAnalisadas: 0,
+  totalKmAnalisados: 0,
+  velocidadeCruzeiroGlobalKmh: 0,
+  indiceSuavidadeTravagem: 92,
+  corredores: [],
+};
+
+function normalizarTexto(txt: string): string {
+  return txt
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
-function normalizarDestinoChave(nomeViagem: string): string {
-  // Remove carimbo de data "[dd-mm-aaaa ...]" se existir
-  const limpo = nomeViagem.replace(/\s*\[[^\]]+\]\s*$/, '').trim();
-  return limpo || 'Passeio Livre';
+function extrairChaveDestino(nomeViagem: string): string {
+  const limpo = nomeViagem
+    .replace(/^passeio livre\s*\(?/i, '')
+    .replace(/\)$/g, '')
+    .split(',')[0]
+    .trim();
+  return limpo.length >= 3 ? limpo : 'Percurso Local';
+}
+
+function extrairCodigosVias(texto?: string): string[] {
+  if (!texto) return [];
+  const matches = texto.toUpperCase().match(/\b(IC\d+|IP\d+|A\d+|EN\d+|N\d+|ER\d+|VCI|CRIL|CREL)\b/g);
+  return matches ? Array.from(new Set(matches)) : [];
+}
+
+function obterPeriodoDia(dataISO: string): 'manha' | 'tarde' | 'noite' {
+  const hora = new Date(dataISO).getHours();
+  if (hora >= 6 && hora < 12) return 'manha';
+  if (hora >= 12 && hora < 19) return 'tarde';
+  return 'noite';
 }
 
 export function carregarPerfilHabitos(): PerfilHabitosConducao {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_HABITOS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.corredores)) {
-        return parsed;
-      }
-    }
+    if (!raw) return { ...PERFIL_INICIAL, corredores: [] };
+    const parsed = JSON.parse(raw);
+    return {
+      ...PERFIL_INICIAL,
+      ...parsed,
+      corredores: Array.isArray(parsed.corredores) ? parsed.corredores : [],
+    };
   } catch {
-    // fallback limpo
-  }
-  return {
-    versao: 1,
-    totalViagensAnalisadas: 0,
-    totalKmAnalisados: 0,
-    velocidadeCruzeiroGlobalKmh: 65,
-    corredores: [],
-    zonasAtencaoPessoal: [],
-  };
-}
-
-export function guardarPerfilHabitos(perfil: PerfilHabitosConducao): void {
-  try {
-    localStorage.setItem(STORAGE_KEY_HABITOS, JSON.stringify(perfil));
-  } catch {
-    // ignora quota excedida
+    return { ...PERFIL_INICIAL, corredores: [] };
   }
 }
 
 export function limparPerfilHabitos(): PerfilHabitosConducao {
-  const vazio: PerfilHabitosConducao = {
-    versao: 1,
-    totalViagensAnalisadas: 0,
-    totalKmAnalisados: 0,
-    velocidadeCruzeiroGlobalKmh: 65,
-    corredores: [],
-    zonasAtencaoPessoal: [],
-  };
-  guardarPerfilHabitos(vazio);
-  return vazio;
+  localStorage.removeItem(STORAGE_KEY_HABITOS);
+  return { ...PERFIL_INICIAL, corredores: [] };
 }
 
 /**
- * Atualiza o modelo local de hábitos sempre que uma viagem é concluída.
- * Identifica corredores recorrentes, horários habituais, ritmo real e travagens fortes.
+ * Analisa os pontos GPS da viagem concluída para detetar travagens bruscas
+ * e atualizar localmente o perfil de hábitos do condutor (100% offline no dispositivo).
  */
 export function registarViagemNosHabitos(
   viagem: ViagemGravada,
-  resumoViaPrincipal?: string
+  resumoVia?: string
 ): PerfilHabitosConducao {
   const perfil = carregarPerfilHabitos();
-  if (viagem.distanciaKm < 0.5) return perfil;
+  if (viagem.distanciaKm < 1.5 || viagem.pontos.length < 4) return perfil;
 
-  const dataRef = viagem.inicioIso ? new Date(viagem.inicioIso) : new Date();
-  const faixa = obterFaixaHoraria(dataRef);
-  const diaSem = dataRef.getDay();
-  const destinoChave = normalizarDestinoChave(viagem.nome);
-
-  // Atualizar estatísticas globais
-  const novoTotalViagens = perfil.totalViagensAnalisadas + 1;
-  const novoTotalKm = Number((perfil.totalKmAnalisados + viagem.distanciaKm).toFixed(1));
-  const novaVelGlobal = Math.round(
-    (perfil.velocidadeCruzeiroGlobalKmh * perfil.totalViagensAnalisadas +
-      viagem.velocidadeMediaKmh) /
-      novoTotalViagens
-  );
-
-  // Procurar corredor semelhante pelo nome do destino
-  const idxCorredor = perfil.corredores.findIndex(
-    (c) => c.destinoChave.toLowerCase() === destinoChave.toLowerCase()
-  );
-
-  const viasNovas = resumoViaPrincipal
-    ? resumoViaPrincipal
-        .split(/[,•/-]/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 2 && s.length <= 28)
-    : [];
-
-  if (idxCorredor >= 0) {
-    const atual = perfil.corredores[idxCorredor];
-    const n = atual.totalViagens + 1;
-    const viasSet = new Set([...atual.viasFrequentes, ...viasNovas]);
-    perfil.corredores[idxCorredor] = {
-      ...atual,
-      viasFrequentes: Array.from(viasSet).slice(0, 6),
-      totalViagens: n,
-      tempoMedioRealMin: Math.round((atual.tempoMedioRealMin * atual.totalViagens + viagem.duracaoMin) / n),
-      velocidadeMediaRealKmh: Math.round(
-        (atual.velocidadeMediaRealKmh * atual.totalViagens + viagem.velocidadeMediaKmh) / n
-      ),
-      faixasHorarias: {
-        ...atual.faixasHorarias,
-        [faixa]: (atual.faixasHorarias[faixa] || 0) + 1,
-      },
-      diasSemana: {
-        ...atual.diasSemana,
-        [diaSem]: (atual.diasSemana[diaSem] || 0) + 1,
-      },
-      ultimaViagemISO: new Date().toISOString(),
-    };
-  } else {
-    perfil.corredores.unshift({
-      id: `hab_${Date.now()}`,
-      destinoChave,
-      viasFrequentes: viasNovas.slice(0, 6),
-      totalViagens: 1,
-      tempoMedioRealMin: viagem.duracaoMin,
-      velocidadeMediaRealKmh: viagem.velocidadeMediaKmh,
-      faixasHorarias: { [faixa]: 1 },
-      diasSemana: { [diaSem]: 1 },
-      ultimaViagemISO: new Date().toISOString(),
-    });
-    perfil.corredores = perfil.corredores.slice(0, 25);
-  }
-
-  // Detetar travagens bruscas (queda > 28 km/h entre pontos consecutivos) como zonas de atenção
+  // 1. Calcular desacelerações fortes (> 18 km/h de queda entre amostras consecutivas)
+  let travagensBruscas = 0;
   for (let i = 1; i < viagem.pontos.length; i++) {
-    const prev = viagem.pontos[i - 1];
-    const curr = viagem.pontos[i];
-    if (prev.speedKmh - curr.speedKmh >= 28 && prev.speedKmh >= 45) {
-      const existente = perfil.zonasAtencaoPessoal.find(
-        (z) => calcularDistanciaMetros(z.lat, z.lng, curr.lat, curr.lng) < 120
-      );
-      if (existente) {
-        existente.ocorrencias += 1;
-      } else {
-        perfil.zonasAtencaoPessoal.unshift({
-          lat: curr.lat,
-          lng: curr.lng,
-          ocorrencias: 1,
-          motivo: 'Travagem forte recorrente detetada',
-        });
-      }
+    const deltaVel = viagem.pontos[i - 1].speedKmh - viagem.pontos[i].speedKmh;
+    if (deltaVel >= 18) {
+      travagensBruscas += 1;
     }
   }
-  perfil.zonasAtencaoPessoal = perfil.zonasAtencaoPessoal.slice(0, 30);
+  const suavidadeViagem = Math.max(55, Math.min(100, 100 - travagensBruscas * 4));
 
-  const atualizado: PerfilHabitosConducao = {
-    ...perfil,
-    totalViagensAnalisadas: novoTotalViagens,
-    totalKmAnalisados: novoTotalKm,
-    velocidadeCruzeiroGlobalKmh: novaVelGlobal,
-  };
+  const nAnt = perfil.totalViagensAnalisadas;
+  const nNovo = nAnt + 1;
 
-  guardarPerfilHabitos(atualizado);
-  return atualizado;
+  perfil.totalViagensAnalisadas = nNovo;
+  perfil.totalKmAnalisados = Number((perfil.totalKmAnalisados + viagem.distanciaKm).toFixed(1));
+  perfil.velocidadeCruzeiroGlobalKmh = Math.round(
+    (perfil.velocidadeCruzeiroGlobalKmh * nAnt + viagem.velocidadeMediaKmh) / nNovo
+  );
+  perfil.indiceSuavidadeTravagem = Math.round(
+    (perfil.indiceSuavidadeTravagem * nAnt + suavidadeViagem) / nNovo
+  );
+
+  // 2. Atualizar ou criar corredor habitual para este destino
+  const chaveDestino = extrairChaveDestino(viagem.nome);
+  const chaveNorm = normalizarTexto(chaveDestino);
+  const viasDetetadas = extrairCodigosVias(`${viagem.nome} ${resumoVia || ''}`);
+  const periodo = obterPeriodoDia(viagem.inicioISO || new Date().toISOString());
+
+  let corredor = perfil.corredores.find(
+    (c) =>
+      normalizarTexto(c.destinoChave) === chaveNorm ||
+      (chaveNorm.length >= 5 && normalizarTexto(c.destinoChave).includes(chaveNorm))
+  );
+
+  if (corredor) {
+    const cAnt = corredor.totalViagens;
+    const cNovo = cAnt + 1;
+    corredor.totalViagens = cNovo;
+    corredor.duracaoMediaMin = Math.round(
+      (corredor.duracaoMediaMin * cAnt + viagem.duracaoMin) / cNovo
+    );
+    corredor.velocidadeMediaKmh = Math.round(
+      (corredor.velocidadeMediaKmh * cAnt + viagem.velocidadeMediaKmh) / cNovo
+    );
+    corredor.faixasHorarias[periodo] += 1;
+    corredor.ultimaDataISO = viagem.fimISO || new Date().toISOString();
+    corredor.viasFrequentes = Array.from(
+      new Set([...corredor.viasFrequentes, ...viasDetetadas])
+    ).slice(0, 6);
+  } else {
+    corredor = {
+      id: `corr-${Date.now()}`,
+      destinoChave: chaveDestino,
+      viasFrequentes: viasDetetadas,
+      totalViagens: 1,
+      duracaoMediaMin: viagem.duracaoMin,
+      velocidadeMediaKmh: viagem.velocidadeMediaKmh,
+      faixasHorarias: {
+        manha: periodo === 'manha' ? 1 : 0,
+        tarde: periodo === 'tarde' ? 1 : 0,
+        noite: periodo === 'noite' ? 1 : 0,
+      },
+      ultimaDataISO: viagem.fimISO || new Date().toISOString(),
+    };
+    perfil.corredores.unshift(corredor);
+  }
+
+  // Manter os 25 corredores mais relevantes ordenados por frequência
+  perfil.corredores = perfil.corredores
+    .sort((a, b) => b.totalViagens - a.totalViagens)
+    .slice(0, 25);
+
+  try {
+    localStorage.setItem(STORAGE_KEY_HABITOS, JSON.stringify(perfil));
+  } catch {
+    // ignorar se storage estiver cheio
+  }
+
+  return perfil;
 }
 
 /**
- * Gera contexto resumido dos hábitos do utilizador para alimentar a avaliação de rotas (Gemini e local).
+ * Gera contexto personalizado para a IA e alertas preventivos locais
+ * quando o motociclista inicia um trajeto para um destino conhecido.
  */
 export function obterContextoHabitosParaDestino(
-  destinoNome: string,
+  nomeDestino: string,
   agora: Date = new Date()
-): {
-  resumoPrompt: string;
-  viasPreferidas: string[];
-  tempoMedioHistoricoMin: number | null;
-  alertaPreventivo: string | null;
-} {
+): ContextoHabitosRota {
   const perfil = carregarPerfilHabitos();
   if (perfil.totalViagensAnalisadas === 0) {
     return {
       resumoPrompt: '',
-      viasPreferidas: [],
-      tempoMedioHistoricoMin: null,
       alertaPreventivo: null,
+      viasPreferidas: [],
+      corredorReconhecido: null,
     };
   }
 
-  const faixaAtual = obterFaixaHoraria(agora);
-  const corredor = perfil.corredores.find(
-    (c) =>
-      destinoNome &&
-      (c.destinoChave.toLowerCase().includes(destinoNome.toLowerCase()) ||
-        destinoNome.toLowerCase().includes(c.destinoChave.toLowerCase()))
-  );
+  const destNorm = normalizarTexto(nomeDestino);
+  const corredor =
+    perfil.corredores.find((c) => {
+      const cNorm = normalizarTexto(c.destinoChave);
+      return cNorm.length >= 3 && (destNorm.includes(cNorm) || cNorm.includes(destNorm));
+    }) || null;
 
-  if (!corredor) {
-    return {
-      resumoPrompt: `Perfil habitual do motociclista: ${perfil.totalViagensAnalisadas} viagens registadas (${perfil.totalKmAnalisados} km), velocidade média habitual ${perfil.velocidadeCruzeiroGlobalKmh} km/h.`,
-      viasPreferidas: [],
-      tempoMedioHistoricoMin: null,
-      alertaPreventivo: null,
-    };
+  const hora = agora.getHours();
+  const diaSemana = agora.getDay(); // 1..5 = dias úteis
+  const horaPontaManha = diaSemana >= 1 && diaSemana <= 5 && hora >= 7 && hora <= 9;
+  const horaPontaTarde = diaSemana >= 1 && diaSemana <= 5 && hora >= 17 && hora <= 19;
+
+  let alertaPreventivo: string | null = null;
+  if (corredor && corredor.totalViagens >= 2) {
+    if (horaPontaManha || horaPontaTarde) {
+      alertaPreventivo = `Hábito (${corredor.totalViagens}x para ${corredor.destinoChave}): hora de ponta habitual (média real ${corredor.duracaoMediaMin} min).`;
+    } else if (perfil.indiceSuavidadeTravagem < 82) {
+      alertaPreventivo = `Corredor habitual (${corredor.totalViagens}x): atenção às travagens bruscas nas zonas de convergência.`;
+    }
   }
 
-  const viagensNestaFaixa = corredor.faixasHorarias[faixaAtual] || 0;
-  const viasStr =
-    corredor.viasFrequentes.length > 0
-      ? `Vias habituais neste trajeto: ${corredor.viasFrequentes.join(', ')}.`
-      : '';
+  const partesPrompt: string[] = [
+    `Histórico local do piloto: ${perfil.totalViagensAnalisadas} viagens (${perfil.totalKmAnalisados} km), velocidade média habitual ${perfil.velocidadeCruzeiroGlobalKmh} km/h, suavidade de travagem ${perfil.indiceSuavidadeTravagem}/100.`,
+  ];
 
-  const alertaPreventivo =
-    corredor.totalViagens >= 2
-      ? `Trajeto habitual (${corredor.totalViagens}x • média real ${corredor.tempoMedioRealMin} min a ${corredor.velocidadeMediaRealKmh} km/h)${
-          viagensNestaFaixa > 0 ? ` • Horário frequente (${faixaAtual})` : ''
-        }`
-      : null;
+  if (corredor) {
+    partesPrompt.push(
+      `Destino habitual "${corredor.destinoChave}" já percorrido ${corredor.totalViagens} vezes (duração média real: ${corredor.duracaoMediaMin} min, vias habituais: ${
+        corredor.viasFrequentes.join(', ') || 'diversas'
+      }).`
+    );
+  }
 
   return {
-    resumoPrompt: `Histórico pessoal para "${corredor.destinoChave}": realizado ${corredor.totalViagens} vez(es), tempo médio real ${corredor.tempoMedioRealMin} min, velocidade média real ${corredor.velocidadeMediaRealKmh} km/h. ${viasStr} Horário atual: ${faixaAtual} (${viagensNestaFaixa} viagens anteriores nesta faixa). Dá preferência às rotas que passem pelas vias habituais do motociclista caso não tenham cortes ou acidentes graves.`,
-    viasPreferidas: corredor.viasFrequentes,
-    tempoMedioHistoricoMin: corredor.tempoMedioRealMin,
+    resumoPrompt: partesPrompt.join(' '),
     alertaPreventivo,
+    viasPreferidas: corredor?.viasFrequentes || [],
+    corredorReconhecido: corredor,
   };
 }

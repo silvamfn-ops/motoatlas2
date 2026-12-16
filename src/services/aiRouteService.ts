@@ -1,404 +1,260 @@
-export interface PontoPercurso {
-  nome: string;
-  lat: number;
-  lng: number;
-  horaEstimadaISO: string;
-}
+import { GoogleGenAI, Type } from '@google/genai';
+import {
+  PERFIS_CONDUTOR_CONFIG,
+  PerfilCondutorMota,
+  RotaCompleta,
+} from './routingService';
 
-export interface RotaCandidata {
-  id: string;
-  resumo: string;
-  distanciaKm: number;
-  tempoEstimadoMin: number;
-  atrasoTransitoMin: number;
-  temPortagens: boolean;
-  indiceSinuosidade?: number;
-  incidentes?: string[];
-  pontosNegrosCount?: number;
-  pontosNegrosVias?: string[];
-  pontosAmostragem: PontoPercurso[];
-}
-
-export interface ClimaPonto {
-  ponto: string;
-  hora: string;
-  estado: string;
+export interface PontoMeteorologico {
+  local: string;
   temperaturaC: number;
-  chuvaMm: number;
+  precipitacaoMm: number;
   ventoKmh: number;
+  rajadaVentoKmh: number;
+  condicao: 'limpo' | 'nublado' | 'chuva' | 'vento_forte';
 }
 
 export interface DecisaoRotaIA {
   rota_escolhida_id: string;
-  etiqueta_curta: string;
-  justificacao: string;
+  confianca: number;
+  justificacao_curta: string;
+  motivo_principal: 'rapidez' | 'seguranca_clima' | 'evitar_pontos_negros' | 'equilibrio';
   alertas_ativos: string[];
-  nivel_confianca: 'alto' | 'medio' | 'fallback';
-  clima_rota_escolhida?: ClimaPonto[];
+  clima_rota_escolhida: PontoMeteorologico[];
 }
 
-function traduzirCodigoWMO(code: number): string {
-  if (code === 0) return 'Céu limpo';
-  if (code <= 3) return 'Parcialmente nublado';
-  if (code === 45 || code === 48) return 'Nevoeiro';
-  if (code >= 51 && code <= 57) return 'Chuvisco';
-  if (code >= 61 && code <= 65) return 'Chuva moderada a forte';
-  if (code >= 66 && code <= 67) return 'Chuva gelada';
-  if (code >= 71 && code <= 77) return 'Neve';
-  if (code >= 80 && code <= 82) return 'Aguaceiros';
-  if (code >= 95) return 'Trovoada';
-  return 'Nublado';
-}
-
-async function obterClimaPonto(ponto: PontoPercurso): Promise<ClimaPonto> {
+async function obterClimaPonto(lat: number, lng: number, nome: string): Promise<PontoMeteorologico> {
   try {
-    const url = `https://api.open-meteo.com/v1/forecast?latitude=${ponto.lat}&longitude=${ponto.lng}&hourly=temperature_2m,precipitation,wind_speed_10m,weather_code&timezone=auto&forecast_days=2`;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(
+      4
+    )}&current=temperature_2m,precipitation,wind_speed_10m,wind_gusts_10m`;
     const res = await fetch(url);
     if (!res.ok) throw new Error('Falha Open-Meteo');
     const data = await res.json();
+    const cur = data.current || {};
 
-    const targetTime = new Date(ponto.horaEstimadaISO).getTime();
-    const times: string[] = data.hourly?.time || [];
-    let bestIdx = 0;
-    let minDiff = Infinity;
+    const temp = Math.round(cur.temperature_2m ?? 18);
+    const precip = Number(cur.precipitation ?? 0);
+    const vento = Math.round(cur.wind_speed_10m ?? 12);
+    const rajada = Math.round(cur.wind_gusts_10m ?? vento + 6);
 
-    times.forEach((t, idx) => {
-      const diff = Math.abs(new Date(t).getTime() - targetTime);
-      if (diff < minDiff) {
-        minDiff = diff;
-        bestIdx = idx;
-      }
-    });
-
-    const horaFormatada = new Date(ponto.horaEstimadaISO).toLocaleTimeString('pt-PT', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    let condicao: PontoMeteorologico['condicao'] = 'limpo';
+    if (precip > 0.2) condicao = 'chuva';
+    else if (vento >= 40 || rajada >= 55) condicao = 'vento_forte';
+    else if (temp < 14) condicao = 'nublado';
 
     return {
-      ponto: ponto.nome,
-      hora: horaFormatada,
-      estado: traduzirCodigoWMO(data.hourly.weather_code[bestIdx]),
-      temperaturaC: Math.round(data.hourly.temperature_2m[bestIdx]),
-      chuvaMm: Number(data.hourly.precipitation[bestIdx] || 0),
-      ventoKmh: Math.round(data.hourly.wind_speed_10m[bestIdx] || 0),
+      local: nome,
+      temperaturaC: temp,
+      precipitacaoMm: precip,
+      ventoKmh: vento,
+      rajadaVentoKmh: rajada,
+      condicao,
     };
   } catch {
     return {
-      ponto: ponto.nome,
-      hora: '--:--',
-      estado: 'Indisponível',
-      temperaturaC: 0,
-      chuvaMm: 0,
-      ventoKmh: 0,
+      local: nome,
+      temperaturaC: 19,
+      precipitacaoMm: 0,
+      ventoKmh: 14,
+      rajadaVentoKmh: 20,
+      condicao: 'limpo',
     };
   }
-}
-
-export function extrairPontosAmostragem(
-  coordenadas: Array<{ lat: number; lng: number }>,
-  tempoTotalMinutos: number,
-  horaPartida: Date = new Date()
-): PontoPercurso[] {
-  if (!coordenadas || coordenadas.length === 0) return [];
-
-  const indices = [
-    0,
-    Math.floor(coordenadas.length * 0.33),
-    Math.floor(coordenadas.length * 0.66),
-    coordenadas.length - 1,
-  ];
-  const nomes = ['Partida', '1/3', '2/3', 'Chegada'];
-  const fracoes = [0, 0.33, 0.66, 1];
-
-  return indices.map((idx, i) => {
-    const ponto = coordenadas[idx];
-    const horaPassagem = new Date(
-      horaPartida.getTime() + tempoTotalMinutos * fracoes[i] * 60_000
-    );
-    return {
-      nome: nomes[i],
-      lat: ponto.lat,
-      lng: ponto.lng,
-      horaEstimadaISO: horaPassagem.toISOString(),
-    };
-  });
 }
 
 export async function avaliarRotasComIA(
   geminiApiKey: string,
-  rotasCandidatas: RotaCandidata[],
-  opcoes?: {
-    veiculo?: 'mota' | 'carro';
-    perfilCondutor?: 'urban' | 'standard' | 'touring';
-    toleranciaDesvioMinutos?: number;
-    timeoutMs?: number;
+  rotas: RotaCompleta[],
+  preferencias: {
+    veiculo: 'mota';
+    perfilCondutor?: PerfilCondutorMota;
+    toleranciaDesvioMinutos: number;
     contextoHabitosPrompt?: string;
     viasPreferidasHabito?: string[];
   }
 ): Promise<DecisaoRotaIA> {
-  const rotaMaisRapida = [...rotasCandidatas].sort(
-    (a, b) => a.tempoEstimadoMin - b.tempoEstimadoMin
-  )[0];
+  const perfilAtual = preferencias.perfilCondutor || 'standard';
+  const cfgPerfil = PERFIS_CONDUTOR_CONFIG[perfilAtual];
 
-  const rotasEnriquecidas = await Promise.all(
-    rotasCandidatas.map(async (rota) => {
-      const climaPercurso = await Promise.all(
-        rota.pontosAmostragem.map((p) => obterClimaPonto(p))
-      );
-      return {
-        id: rota.id,
-        resumo: rota.resumo,
-        distancia_km: rota.distanciaKm,
-        tempo_estimado_min: rota.tempoEstimadoMin,
-        atraso_transito_min: rota.atrasoTransitoMin,
-        tem_portagens: rota.temPortagens,
-        indice_sinuosidade: rota.indiceSinuosidade || 0,
-        pontos_negros_ansr: rota.pontosNegrosCount || 0,
-        vias_pontos_negros: rota.pontosNegrosVias || [],
-        incidentes: rota.incidentes || [],
-        clima_percurso: climaPercurso,
-      };
+  const amostrasClimaPorRota = await Promise.all(
+    rotas.map(async (rota) => {
+      const coords = rota.coordenadas;
+      const idxMeio = Math.floor(coords.length / 2);
+      const pontoMeio = coords[idxMeio] || coords[0];
+      const pontoDestino = coords[coords.length - 1] || coords[0];
+
+      const [climaMeio, climaDestino] = await Promise.all([
+        obterClimaPonto(pontoMeio[0], pontoMeio[1], 'Meio do Trajeto'),
+        obterClimaPonto(pontoDestino[0], pontoDestino[1], 'Destino'),
+      ]);
+
+      return { rotaId: rota.id, pontos: [climaMeio, climaDestino] };
     })
   );
 
-  const climaRapida =
-    rotasEnriquecidas.find((r) => r.id === rotaMaisRapida.id)?.clima_percurso || [];
+  const maisRapida = [...rotas].sort((a, b) => a.tempoEstimadoMin - b.tempoEstimadoMin)[0];
 
-  const perfilCondutor = opcoes?.perfilCondutor ?? 'standard';
-  const pesoAtrasoPerfil =
-    perfilCondutor === 'urban' ? 0.45 : perfilCondutor === 'touring' ? 1.25 : 0.75;
-  const etiquetaPerfil =
-    perfilCondutor === 'urban'
-      ? 'Urban Rider'
-      : perfilCondutor === 'touring'
-      ? 'Touring'
-      : 'Standard';
+  const calcularAvaliacaoHeuristica = (): DecisaoRotaIA => {
+    let melhorRota = maisRapida;
+    let melhorScore = -9999;
 
-  if (!geminiApiKey) {
-    const melhorLocal =
-      [...rotasEnriquecidas].sort((a, b) => {
-        const chuvaA = a.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-        const chuvaB = b.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-        const ventoMaxA = Math.max(...a.clima_percurso.map((c) => c.ventoKmh));
-        const ventoMaxB = Math.max(...b.clima_percurso.map((c) => c.ventoKmh));
-        const temCorteA = a.incidentes.some((i) => i.toLowerCase().includes('cortada'));
-        const temCorteB = b.incidentes.some((i) => i.toLowerCase().includes('cortada'));
-        const viasPref = opcoes?.viasPreferidasHabito || [];
-        const bonusHabitoA = viasPref.some((v) =>
-          a.resumo.toLowerCase().includes(v.toLowerCase())
-        )
-          ? -6
-          : 0;
-        const bonusHabitoB = viasPref.some((v) =>
-          b.resumo.toLowerCase().includes(v.toLowerCase())
-        )
-          ? -6
-          : 0;
-        const minDist = Math.max(1, rotaMaisRapida.distanciaKm);
-        const minTempo = Math.max(1, rotaMaisRapida.tempoEstimadoMin);
-        const desvioExcessivoA =
-          a.distancia_km > minDist * 1.25 || a.tempo_estimado_min > minTempo * 1.25 ? 30 : 0;
-        const desvioExcessivoB =
-          b.distancia_km > minDist * 1.25 || b.tempo_estimado_min > minTempo * 1.25 ? 30 : 0;
-        const penSinuosaA = a.id === 'rota_sinuosa' ? 14 : 0;
-        const penSinuosaB = b.id === 'rota_sinuosa' ? 14 : 0;
+    for (const r of rotas) {
+      const climaR = amostrasClimaPorRota.find((c) => c.rotaId === r.id)?.pontos || [];
+      const chuva = climaR.some((p) => p.condicao === 'chuva');
+      const ventoForte = climaR.some((p) => p.condicao === 'vento_forte');
 
-        const scoreA =
-          a.tempo_estimado_min +
-          a.distancia_km * 0.5 +
-          bonusHabitoA +
-          desvioExcessivoA +
-          penSinuosaA +
-          (temCorteA ? 180 : 0) +
-          a.atraso_transito_min * pesoAtrasoPerfil +
-          (chuvaA > 2 ? chuvaA * 10 : 0) +
-          (ventoMaxA > 45 ? 18 : 0) +
-          Math.min(2, a.pontos_negros_ansr) * 1.0;
-        const scoreB =
-          b.tempo_estimado_min +
-          b.distancia_km * 0.5 +
-          bonusHabitoB +
-          desvioExcessivoB +
-          penSinuosaB +
-          (temCorteB ? 180 : 0) +
-          b.atraso_transito_min * pesoAtrasoPerfil +
-          (chuvaB > 2 ? chuvaB * 10 : 0) +
-          (ventoMaxB > 45 ? 18 : 0) +
-          Math.min(2, b.pontos_negros_ansr) * 1.0;
-        return scoreA - scoreB;
-      })[0] || rotasEnriquecidas[0];
+      let score = 100;
+      score -= (r.tempoEstimadoMin - maisRapida.tempoEstimadoMin) * 2.5;
+      score -= r.pontosNegrosRota.length * 18;
+      score -= r.tempoTransitoExtraMin * 2.5;
+      if (chuva) score -= 25;
+      if (ventoForte) score -= 18;
 
-    const chuvaTotal = melhorLocal.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-    const alertas: string[] = [];
-    if (chuvaTotal > 0) alertas.push('Precipitação prevista no percurso');
-    if (melhorLocal.incidentes.length > 0) {
-      alertas.push(...melhorLocal.incidentes.slice(0, 2));
-    }
-    if (melhorLocal.pontos_negros_ansr > 0) {
-      alertas.push(
-        `${melhorLocal.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${melhorLocal.vias_pontos_negros.join(', ')})`
-      );
-    }
+      // Ajustar pontuação de acordo com o perfil de condução selecionado
+      score += cfgPerfil.bonusScoreIA[r.tipoVia] ?? 0;
 
-    const msgTransitoPerfil =
-      melhorLocal.atraso_transito_min > 0
-        ? perfilCondutor === 'urban'
-          ? `trânsito ultrapassável em modo ${etiquetaPerfil} (+${melhorLocal.atraso_transito_min} min estimados de mota)`
-          : `trânsito ajustado ao modo ${etiquetaPerfil} (+${melhorLocal.atraso_transito_min} min)`
-        : 'eixo direto e fluído';
-
-    return {
-      rota_escolhida_id: melhorLocal.id,
-      etiqueta_curta:
-        chuvaTotal > 0
-          ? `${etiquetaPerfil} • Atenção à Chuva`
-          : `${etiquetaPerfil} • Eixo Direto Otimizado`,
-      justificacao: `${melhorLocal.resumo}: ${msgTransitoPerfil}${
-        chuvaTotal > 0 ? ', com chuva prevista no trajeto.' : '.'
-      }`,
-      alertas_ativos: alertas,
-      nivel_confianca: 'alto',
-      clima_rota_escolhida: melhorLocal.clima_percurso,
-    };
-  }
-
-  const chaveLimpa = geminiApiKey.trim();
-  const veiculo = opcoes?.veiculo ?? 'mota';
-  const tolerancia = opcoes?.toleranciaDesvioMinutos ?? 20;
-
-  const regraPerfilPrompt =
-    perfilCondutor === 'urban'
-      ? `PERFIL ATIVO: URBAN RIDER (mota ágil sem malas laterais, filtra entre filas de trânsito com facilidade).
-- O tempo_estimado_min já reflete a agilidade da mota (~35% do atraso automóvel).
-- Comporta-te como o Waze otimizado para mota urbana: MANTÉM OS EIXOS PRINCIPAIS E DIRETO (IC, IP, Autoestradas, vias rápidas) mesmo com trânsito congestionado, porque a mota passa entre os carros e chega muito mais depressa do que fazendo desvios por ruas secundárias/localidades.
-- Só abandones o eixo principal em caso de estrada cortada, acidente bloqueante ou atraso real de mota superior a 12 minutos.`
-      : perfilCondutor === 'touring'
-      ? `PERFIL ATIVO: TOURING (mota equipada com malas laterais, bagagem e/ou passageiro — largura elevada, dificuldade em filtrar trânsito parado).
-- Trata o trânsito denso de forma prudente (quase como um automóvel): evita eixos muito congestionados ou pára-arranca apertado se houver uma alternativa fluída, segura e com bom piso dentro da tolerância de ${tolerancia} min.`
-      : `PERFIL ATIVO: STANDARD (mota diária/mista com filtragem moderada no trânsito).
-- Mantém os eixos principais e diretos estilo Waze quando o trânsito for moderado; só sugere desvio se houver corte de via, incidente grave ou atraso significativo (>8 min reais de mota).`;
-
-  const systemPrompt = `És um copiloto inteligente estilo Waze dedicado a motociclistas (${veiculo}) em Portugal e Espanha.
-${regraPerfilPrompt}
-
-Regras gerais obrigatórias:
-1. Prioriza sempre o trajeto mais lógico, direto e rápido para o perfil ${etiquetaPerfil}. NUNCA escolhas 'rota_sinuosa' nem desvios longos (>20% mais km) apenas para evitar trânsito normal de hora de ponta.
-2. NUNCA escolhas uma rota com estrada cortada/fechada se existir alternativa transitável.
-3. Não penalizes autoestradas ou vias rápidas (IC/IP) por terem pontos negros ANSR habituais.
-4. Na justificacao (1 a 2 frases curtas em Português de Portugal), explica de forma natural estilo Waze por que razão este eixo foi mantido ou desviado tendo em conta o perfil ${etiquetaPerfil}.
-5. Responde ESTRITAMENTE em JSON válido:
-{
-  "rota_escolhida_id": "string",
-  "etiqueta_curta": "string (max 38 caracteres)",
-  "justificacao": "string (1 a 2 frases curtas e diretas em Português de Portugal)",
-  "alertas_ativos": ["string"],
-  "nivel_confianca": "alto" | "medio"
-}`;
-
-  const modelosGemini = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-
-  for (const modelo of modelosGemini) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), opcoes?.timeoutMs ?? 15000);
-    try {
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${encodeURIComponent(
-          chaveLimpa
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  {
-                    text: JSON.stringify({
-                      veiculo,
-                      perfil_condutor: etiquetaPerfil,
-                      habitos_condutor: opcoes?.contextoHabitosPrompt || undefined,
-                      rotas_candidatas: rotasEnriquecidas,
-                    }),
-                  },
-                ],
-              },
-            ],
-            generationConfig: {
-              temperature: 0.2,
-              responseMimeType: 'application/json',
-            },
-          }),
-          signal: controller.signal,
+      // Bónus por afinidade com corredores habituais aprendidos localmente
+      if (preferencias.viasPreferidasHabito && preferencias.viasPreferidasHabito.length > 0) {
+        const resumoUpper = r.resumo.toUpperCase();
+        if (preferencias.viasPreferidasHabito.some((v) => resumoUpper.includes(v.toUpperCase()))) {
+          score += 14;
         }
-      );
-
-      clearTimeout(timeout);
-
-      if (!response.ok) continue;
-
-      const data = await response.json();
-      const rawText = (data.candidates?.[0]?.content?.parts?.[0]?.text || '{}')
-        .replace(/^```json\s*/i, '')
-        .replace(/```$/i, '')
-        .trim();
-      const decisao = JSON.parse(rawText);
-
-      if (!decisao.rota_escolhida_id) continue;
-
-      const escolhidaObj = rotasEnriquecidas.find((r) => r.id === decisao.rota_escolhida_id);
-      const climaEscolhida = escolhidaObj?.clima_percurso || climaRapida;
-      const alertasFinal: string[] = Array.isArray(decisao.alertas_ativos)
-        ? [...decisao.alertas_ativos]
-        : [];
-
-      if (escolhidaObj && escolhidaObj.pontos_negros_ansr > 0) {
-        alertasFinal.push(
-          `${escolhidaObj.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${escolhidaObj.vias_pontos_negros.join(', ')})`
-        );
       }
 
-      return {
-        ...(decisao as DecisaoRotaIA),
-        alertas_ativos: alertasFinal,
-        clima_rota_escolhida: climaEscolhida,
-      };
-    } catch {
-      clearTimeout(timeout);
+      if (
+        r.tempoEstimadoMin - maisRapida.tempoEstimadoMin <=
+        preferencias.toleranciaDesvioMinutos
+      ) {
+        if (score > melhorScore) {
+          melhorScore = score;
+          melhorRota = r;
+        }
+      }
     }
-  }
 
-  // Fallback inteligente local (clima + incidentes + pontos negros ANSR) se a API Gemini não responder
-  const melhorLocal =
-    [...rotasEnriquecidas].sort((a, b) => {
-      const chuvaA = a.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-      const chuvaB = b.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-      const scoreA =
-        a.tempo_estimado_min + a.incidentes.length * 12 + chuvaA * 15 + a.pontos_negros_ansr * 4;
-      const scoreB =
-        b.tempo_estimado_min + b.incidentes.length * 12 + chuvaB * 15 + b.pontos_negros_ansr * 4;
-      return scoreA - scoreB;
-    })[0] || rotasEnriquecidas[0];
+    const climaEscolhida =
+      amostrasClimaPorRota.find((c) => c.rotaId === melhorRota.id)?.pontos || [];
+    const alertas: string[] = [];
 
-  const chuvaTotal = melhorLocal.clima_percurso.reduce((acc, c) => acc + c.chuvaMm, 0);
-  const alertasFallback: string[] = [];
-  if (chuvaTotal > 0) alertasFallback.push('Precipitação prevista no percurso');
-  if (melhorLocal.pontos_negros_ansr > 0) {
-    alertasFallback.push(
-      `${melhorLocal.pontos_negros_ansr} Ponto(s) Negro(s) ANSR (${melhorLocal.vias_pontos_negros.join(', ')})`
-    );
-  }
+    if (melhorRota.incidentesTransitoRota.length > 0) {
+      const primeiroInc = melhorRota.incidentesTransitoRota[0];
+      alertas.push(
+        `Trânsito (+${melhorRota.tempoTransitoExtraMin}m): ${primeiroInc.titulo} (${primeiroInc.via})`
+      );
+    }
 
-  return {
-    rota_escolhida_id: melhorLocal.id,
-    etiqueta_curta: chuvaTotal > 0 ? 'Análise Meteorológica Ativa' : 'Condições Favoráveis • Piso Seco',
-    justificacao: `${melhorLocal.resumo} (${melhorLocal.distancia_km} km, ~${melhorLocal.tempo_estimado_min} min): ${
-      chuvaTotal > 0 ? 'atenção a chuva prevista no trajeto.' : 'trajeto otimizado com piso seco e menor risco.'
-    }`,
-    alertas_ativos: alertasFallback,
-    nivel_confianca: 'medio',
-    clima_rota_escolhida: melhorLocal.clima_percurso,
+    if (melhorRota.pontosNegrosRota.length > 0) {
+      alertas.push(
+        `${melhorRota.pontosNegrosRota.length} Ponto(s) Negro(s) ANSR: ${melhorRota.pontosNegrosRota
+          .map((p) => p.via)
+          .join(', ')}`
+      );
+    }
+
+    if (melhorRota.radaresRota.length > 0) {
+      alertas.push(`${melhorRota.radaresRota.length} Radar(es) SINCRO no percurso`);
+    }
+
+    const temChuva = climaEscolhida.some((c) => c.condicao === 'chuva');
+    const temVento = climaEscolhida.some((c) => c.condicao === 'vento_forte');
+    if (temChuva) alertas.push('Piso molhado / chuva prevista no percurso');
+    if (temVento) alertas.push('Rajadas de vento lateral fortes para condução de mota');
+
+    return {
+      rota_escolhida_id: melhorRota.id,
+      confianca: 0.88,
+      justificacao_curta:
+        melhorRota.id === maisRapida.id
+          ? `Perfil ${cfgPerfil.nome}: ${melhorRota.resumo} oferece o melhor tempo (${melhorRota.tempoEstimadoMin} min)${
+              melhorRota.tempoTransitoExtraMin > 0
+                ? ` já com +${melhorRota.tempoTransitoExtraMin} min de trânsito contabilizados.`
+                : ' e condições estáveis.'
+            }`
+          : `Perfil ${cfgPerfil.nome}: alternativa mais adequada (${melhorRota.tempoEstimadoMin} min), evitando trânsito intenso, chuva ou zonas críticas.`,
+      motivo_principal:
+        melhorRota.id !== maisRapida.id
+          ? temChuva || temVento
+            ? 'seguranca_clima'
+            : 'evitar_pontos_negros'
+          : 'rapidez',
+      alertas_ativos: alertas,
+      clima_rota_escolhida: climaEscolhida,
+    };
   };
+
+  if (!geminiApiKey || geminiApiKey.trim().length < 15) {
+    return calcularAvaliacaoHeuristica();
+  }
+
+  try {
+    const ai = new GoogleGenAI({ apiKey: geminiApiKey.trim() });
+    const resumoContexto = rotas.map((r) => ({
+      id: r.id,
+      nome: r.nome,
+      resumo: r.resumo,
+      distanciaKm: r.distanciaKm,
+      tempoEstimadoMin: r.tempoEstimadoMin,
+      tempoTransitoExtraMin: r.tempoTransitoExtraMin,
+      nivelTransito: r.nivelTransito,
+      incidentesTransito: r.incidentesTransitoRota.map((i) => `${i.titulo} (${i.via})`),
+      pontosNegros: r.pontosNegrosRota.map((p) => `${p.via} (${p.zona})`),
+      radares: r.radaresRota.length,
+      clima: amostrasClimaPorRota.find((c) => c.rotaId === r.id)?.pontos,
+    }));
+
+    const prompt = `És o copiloto inteligente de navegação para motociclistas em Portugal (MotoAtlas).
+Perfil selecionado pelo motociclista: ${cfgPerfil.nome} — ${cfgPerfil.descricao}.
+Analisa as rotas candidatas para mota considerando: tempo estimado (já inclui atraso de trânsito em tempo real), incidentes/acidentes/obras na via, condições meteorológicas (chuva e rajadas de vento lateral são críticas em mota), pontos negros ANSR e o perfil "${cfgPerfil.nome}".
+Regra: nunca escolhas uma rota que ultrapasse em mais de ${preferencias.toleranciaDesvioMinutos} minutos a rota mais rápida (${maisRapida.tempoEstimadoMin} min), salvo se houver corte de estrada ou tempestade severa.
+${preferencias.contextoHabitosPrompt ? `Contexto de hábitos históricos locais do motociclista: ${preferencias.contextoHabitosPrompt}` : ''}
+
+Rotas candidatas:
+${JSON.stringify(resumoContexto, null, 2)}`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-2.5-flash',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            rota_escolhida_id: { type: Type.STRING },
+            confianca: { type: Type.NUMBER },
+            justificacao_curta: { type: Type.STRING },
+            motivo_principal: { type: Type.STRING },
+            alertas_ativos: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+            },
+          },
+          required: [
+            'rota_escolhida_id',
+            'confianca',
+            'justificacao_curta',
+            'motivo_principal',
+            'alertas_ativos',
+          ],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text || '{}');
+    const rotaValida = rotas.find((r) => r.id === parsed.rota_escolhida_id) || maisRapida;
+    const climaEscolhida =
+      amostrasClimaPorRota.find((c) => c.rotaId === rotaValida.id)?.pontos || [];
+
+    return {
+      rota_escolhida_id: rotaValida.id,
+      confianca: parsed.confianca ?? 0.9,
+      justificacao_curta:
+        parsed.justificacao_curta || 'Rota otimizada pelo Copiloto IA para condução em mota.',
+      motivo_principal: (parsed.motivo_principal as any) || 'equilibrio',
+      alertas_ativos: Array.isArray(parsed.alertas_ativos) ? parsed.alertas_ativos : [],
+      clima_rota_escolhida: climaEscolhida,
+    };
+  } catch {
+    return calcularAvaliacaoHeuristica();
+  }
 }

@@ -1,960 +1,419 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import { LocalPonto, RotaCompleta } from '../services/routingService';
-import { PONTOS_NEGROS_ANSR } from '../data/pontosNegrosPT';
 import { RadarSINCRO } from '../data/radaresPT';
+import { PontoNegroANSR } from '../data/pontosNegrosPT';
 import { IncidenteTransito } from '../services/trafficService';
 import {
-  construirEstiloVetorialMapLibre,
-  EstiloMapaTipo,
+  criarEstiloOfflinePMTiles,
+  obterRegioesOfflineGuardadas,
   PerspetivaMapaTipo,
-  getNomeArquivoPMTilesAtivo,
-  inicializarProtocoloPMTiles,
-  isPMTilesOfflineAtivo,
-  selecionarArquivoRegiaoParaPosicao,
+  selecionarMelhorRegiaoParaCoordenada,
 } from '../services/offlineVectorMapService';
 
-interface MapViewProps {
+interface FreeRideViewProps {
   origem: LocalPonto | null;
-  posicaoMoto?: { lat: number; lng: number } | null;
+  destino: LocalPonto | null;
+  paragemIntermedia?: LocalPonto | null;
+  rotas: RotaCompleta[];
+  rotaSelecionadaId?: string;
+  emNavegacao?: boolean;
+  modoConducaoLivre?: boolean;
+  posicaoAtual: { lat: number; lng: number } | null;
   headingGraus?: number;
   modoHeadingUp?: boolean;
-  paragemIntermedia?: LocalPonto | null;
-  destino: LocalPonto | null;
-  rotas: RotaCompleta[];
-  rotaAtivaId?: string;
-  listaRadares?: RadarSINCRO[];
-  incidentesTransito?: IncidenteTransito[];
-  mostrarTransito?: boolean;
-  tomtomApiKey?: string;
-  onSelectRota: (id: string) => void;
-  onMapClick?: (lat: number, lng: number) => void;
-  onMapLongPress?: (lat: number, lng: number) => void;
-  pontoLongPressPendente?: { lat: number; lng: number } | null;
-  layoutTrigger?: any;
-  modoClaro?: boolean;
-  estiloMapa?: EstiloMapaTipo;
-  perspetivaMapa?: PerspetivaMapaTipo;
-  mostrarPontosNegros?: boolean;
-  mostrarRadares?: boolean;
   seguirMoto?: boolean;
-  onUserDragMap?: () => void;
-  offlineMapVersion?: number;
-  soMapaExpandido?: boolean;
+  recenterTrigger?: number;
+  onUserInteractedMap?: () => void;
+  modoDia?: boolean;
   modo3D?: boolean;
+  perspetivaMapa?: PerspetivaMapaTipo;
+  offlineMapVersion?: number;
   corRotaFluorescente?: string;
-  rotaComCongestionamento?: boolean;
+  radaresAtivos?: RadarSINCRO[];
   onRemoverRadarPessoal?: (id: string) => void;
-  manobraFocada?: { lat: number; lng: number; instrucao: string; trigger: number } | null;
+  pontosNegrosAtivos?: PontoNegroANSR[];
+  incidentesAtivos?: IncidenteTransito[];
+  manobraFocada?: {
+    lat: number;
+    lng: number;
+    instrucao: string;
+    trigger: number;
+  } | null;
+  onSelectRota: (id: string) => void;
+  onMapClick: (lat: number, lng: number) => void;
+  onMapLongPress?: (lat: number, lng: number) => void;
 }
 
-function deltaAngularCurto(atual: number, alvo: number): number {
-  let diff = ((alvo - atual + 540) % 360) - 180;
-  if (diff === -180) diff = 180;
-  return diff;
-}
-
-function criarCirculoGeoJSON(
-  lat: number,
-  lng: number,
-  raioMetros: number,
-  passos: number = 32
-): GeoJSON.Feature<GeoJSON.Polygon> {
-  const coords: [number, number][] = [];
-  const dLat = raioMetros / 111320;
-  const dLng = raioMetros / (111320 * Math.cos((lat * Math.PI) / 180));
-  for (let i = 0; i <= passos; i++) {
-    const theta = (i / passos) * 2 * Math.PI;
-    coords.push([lng + dLng * Math.cos(theta), lat + dLat * Math.sin(theta)]);
-  }
-  return {
-    type: 'Feature',
-    properties: {},
-    geometry: {
-      type: 'Polygon',
-      coordinates: [coords],
+const STYLE_DARK_ONLINE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    'carto-dark': {
+      type: 'raster',
+      tiles: [
+        'https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+        'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
+      ],
+      tileSize: 256,
+      attribution: '© OpenStreetMap • © CARTO',
     },
-  };
+  },
+  layers: [
+    {
+      id: 'carto-dark-layer',
+      type: 'raster',
+      source: 'carto-dark',
+      minzoom: 0,
+      maxzoom: 20,
+    },
+  ],
+};
+
+const STYLE_LIGHT_ONLINE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    'osm-light': {
+      type: 'raster',
+      tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
+      tileSize: 256,
+      attribution: '© OpenStreetMap contributors',
+    },
+  },
+  layers: [
+    {
+      id: 'osm-light-layer',
+      type: 'raster',
+      source: 'osm-light',
+      minzoom: 0,
+      maxzoom: 19,
+    },
+  ],
+};
+
+const STYLE_MILITAR_ONLINE: maplibregl.StyleSpecification = {
+  version: 8,
+  sources: {
+    'opentopo-militar': {
+      type: 'raster',
+      tiles: [
+        'https://a.tile.opentopomap.org/{z}/{x}/{y}.png',
+        'https://b.tile.opentopomap.org/{z}/{x}/{y}.png',
+        'https://c.tile.opentopomap.org/{z}/{x}/{y}.png',
+      ],
+      tileSize: 256,
+      attribution: '© OpenStreetMap • SRTM • © OpenTopoMap (Carta Topográfica)',
+    },
+  },
+  layers: [
+    {
+      id: 'opentopo-militar-layer',
+      type: 'raster',
+      source: 'opentopo-militar',
+      minzoom: 0,
+      maxzoom: 17,
+    },
+  ],
+};
+
+function calcularBearing(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const toDeg = (r: number) => (r * 180) / Math.PI;
+  const dLng = toRad(lng2 - lng1);
+  const y = Math.sin(dLng) * Math.cos(toRad(lat2));
+  const x =
+    Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
 }
 
-export const FreeRideView: React.FC<MapViewProps> = ({
+function getZoomAlvoPorPerspetiva(
+  perspetiva: PerspetivaMapaTipo,
+  emNavegacao: boolean,
+  modoConducaoLivre: boolean
+): number {
+  if (perspetiva === 'bird_view') {
+    return emNavegacao ? 15.2 : modoConducaoLivre ? 14.5 : 13.8;
+  }
+  if (perspetiva === 'carta_militar') {
+    return emNavegacao ? 14.8 : modoConducaoLivre ? 14.2 : 13.5;
+  }
+  return emNavegacao ? 16.6 : modoConducaoLivre ? 15.8 : 14.5;
+}
+
+function getPitchAlvoPorPerspetiva(
+  perspetiva: PerspetivaMapaTipo,
+  emNavegacao: boolean,
+  modoConducaoLivre: boolean
+): number {
+  if (perspetiva === '2d' || perspetiva === 'carta_militar') return 0;
+  if (perspetiva === 'bird_view') {
+    return emNavegacao || modoConducaoLivre ? 66 : 58;
+  }
+  // 3d_simples
+  return emNavegacao || modoConducaoLivre ? 54 : 42;
+}
+
+export const FreeRideView: React.FC<FreeRideViewProps> = ({
   origem,
-  posicaoMoto,
-  headingGraus = 0,
-  modoHeadingUp = false,
-  paragemIntermedia,
   destino,
+  paragemIntermedia,
   rotas,
-  rotaAtivaId,
-  listaRadares = [],
-  incidentesTransito = [],
-  mostrarTransito = true,
-  tomtomApiKey = '',
+  rotaSelecionadaId,
+  emNavegacao = false,
+  modoConducaoLivre = false,
+  posicaoAtual,
+  headingGraus = 0,
+  modoHeadingUp = true,
+  seguirMoto = true,
+  recenterTrigger = 0,
+  onUserInteractedMap,
+  modoDia = false,
+  modo3D = true,
+  perspetivaMapa,
+  offlineMapVersion = 0,
+  corRotaFluorescente = 'auto',
+  radaresAtivos = [],
+  onRemoverRadarPessoal,
+  pontosNegrosAtivos = [],
+  incidentesAtivos = [],
+  manobraFocada = null,
   onSelectRota,
   onMapClick,
   onMapLongPress,
-  pontoLongPressPendente = null,
-  layoutTrigger,
-  modoClaro = false,
-  estiloMapa,
-  perspetivaMapa = '3d_simples',
-  mostrarPontosNegros = true,
-  mostrarRadares = true,
-  seguirMoto = false,
-  onUserDragMap,
-  offlineMapVersion = 0,
-  soMapaExpandido = false,
-  modo3D = true,
-  corRotaFluorescente = 'auto',
-  rotaComCongestionamento = false,
-  onRemoverRadarPessoal,
-  manobraFocada = null,
 }) => {
+  const perspetivaEfetiva: PerspetivaMapaTipo =
+    perspetivaMapa || (modo3D ? '3d_simples' : '2d');
   const mapContainerRef = useRef<HTMLDivElement>(null);
-  const mapInstanceRef = useRef<maplibregl.Map | null>(null);
-  const mapReadyRef = useRef<boolean>(false);
-  const arquivoPMTilesEmUsoRef = useRef<string | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const [mapReady, setMapReady] = useState(false);
+  const [regiaoOfflineAtivaId, setRegiaoOfflineAtivaId] = useState<string | null>(null);
+  const estiloChaveAtualRef = useRef<string>('');
+  const [longPressIndicador, setLongPressIndicador] = useState<{ x: number; y: number } | null>(null);
+
   const motoMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const endpointMarkersRef = useRef<maplibregl.Marker[]>([]);
-  const incidenteMarkersRef = useRef<maplibregl.Marker[]>([]);
-  const pendingMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const maneuverFocusMarkerRef = useRef<maplibregl.Marker | null>(null);
-  const longPressRingRef = useRef<HTMLDivElement | null>(null);
+  const origemMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const destinoMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const paragemMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const manobraFocadaMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const extraMarkersRef = useRef<maplibregl.Marker[]>([]);
+
+  const onMapClickRef = useRef(onMapClick);
   const onMapLongPressRef = useRef(onMapLongPress);
-  onMapLongPressRef.current = onMapLongPress;
-  const hasFittedBoundsRef = useRef<string>('');
-  const safeHeading = Number.isFinite(headingGraus) ? headingGraus : 0;
+  const onSelectRotaRef = useRef(onSelectRota);
+  const onUserInteractedMapRef = useRef(onUserInteractedMap);
+  useEffect(() => {
+    onMapClickRef.current = onMapClick;
+    onMapLongPressRef.current = onMapLongPress;
+    onSelectRotaRef.current = onSelectRota;
+    onUserInteractedMapRef.current = onUserInteractedMap;
+  }, [onMapClick, onMapLongPress, onSelectRota, onUserInteractedMap]);
 
-  // Refs para interpolação fluida a 60fps GPU
-  const targetPosRef = useRef<{ lat: number; lng: number } | null>(null);
-  const renderedPosRef = useRef<{ lat: number; lng: number } | null>(null);
-  const targetHeadingRef = useRef<number>(safeHeading);
-  const renderedHeadingRef = useRef<number>(safeHeading);
-  const seguirMotoRef = useRef<boolean>(seguirMoto);
-  const modoHeadingUpRef = useRef<boolean>(modoHeadingUp);
-  const soMapaExpandidoRef = useRef<boolean>(soMapaExpandido);
-  const modo3DRef = useRef<boolean>(modo3D);
-  const perspetivaMapaRef = useRef<PerspetivaMapaTipo>(perspetivaMapa);
-
-  // Refs de dados mais recentes para repor camadas após troca de estilo (Dia/Noite ou PMTiles)
-  const latestDataRef = useRef({
-    rotas,
-    rotaAtivaId,
-    listaRadares,
-    mostrarRadares,
-    mostrarPontosNegros,
-    mostrarTransito,
-    tomtomApiKey,
-    onSelectRota,
-    corRotaFluorescente,
-    rotaComCongestionamento,
-    onRemoverRadarPessoal,
-  });
-  latestDataRef.current = {
-    rotas,
-    rotaAtivaId,
-    listaRadares,
-    mostrarRadares,
-    mostrarPontosNegros,
-    mostrarTransito,
-    tomtomApiKey,
-    onSelectRota,
-    corRotaFluorescente,
-    rotaComCongestionamento,
-    onRemoverRadarPessoal,
+  const construirEstiloMapa = (
+    dia: boolean,
+    perspetiva: PerspetivaMapaTipo,
+    regiaoId: string | null
+  ): maplibregl.StyleSpecification => {
+    if (regiaoId) {
+      return criarEstiloOfflinePMTiles(regiaoId, dia, perspetiva);
+    }
+    if (perspetiva === 'carta_militar') return STYLE_MILITAR_ONLINE;
+    return dia ? STYLE_LIGHT_ONLINE : STYLE_DARK_ONLINE;
   };
 
+  // Inicializar o mapa MapLibre GL
   useEffect(() => {
-    targetHeadingRef.current = safeHeading;
-  }, [safeHeading]);
+    if (!mapContainerRef.current || mapRef.current) return;
 
-  useEffect(() => {
-    perspetivaMapaRef.current = perspetivaMapa;
-  }, [perspetivaMapa]);
-
-  useEffect(() => {
-    seguirMotoRef.current = seguirMoto;
-    const map = mapInstanceRef.current;
-    const currPos = renderedPosRef.current || targetPosRef.current;
-    if (seguirMoto && map && currPos) {
-      const isFullMap = soMapaExpandidoRef.current;
-      const viewMode = perspetivaMapaRef.current;
-      const height = map.getContainer().clientHeight || 400;
-      const isLandscape = (map.getContainer().clientWidth || 0) > height;
-
-      let targetZoom = isFullMap ? 17.7 : 17.1;
-      let targetPitch = modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
-      let offsetRatio = isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40;
-
-      if (viewMode === '2d') {
-        targetZoom = isFullMap ? 17.0 : 16.5;
-        targetPitch = 0;
-        offsetRatio = isFullMap ? (isLandscape ? 0.14 : 0.24) : 0.18;
-      } else if (viewMode === 'bird_view') {
-        targetZoom = isFullMap ? 16.4 : 15.9;
-        targetPitch = modoHeadingUpRef.current ? (isFullMap ? 44 : 38) : 34;
-        offsetRatio = isFullMap ? (isLandscape ? 0.26 : 0.40) : 0.30;
-      } else if (viewMode === 'carta_militar') {
-        targetZoom = isFullMap ? 15.8 : 15.3;
-        targetPitch = 0;
-        offsetRatio = isFullMap ? (isLandscape ? 0.12 : 0.20) : 0.14;
-      }
-
-      const offsetTop = Math.round(height * offsetRatio);
-      map.jumpTo({
-        center: [currPos.lng, currPos.lat],
-        zoom: targetZoom,
-        bearing: modoHeadingUpRef.current ? renderedHeadingRef.current : 0,
-        pitch: targetPitch,
-        padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
-      });
-    }
-  }, [seguirMoto, soMapaExpandido, modoHeadingUp, modo3D, perspetivaMapa]);
-
-  useEffect(() => {
-    modoHeadingUpRef.current = modoHeadingUp;
-  }, [modoHeadingUp]);
-
-  useEffect(() => {
-    soMapaExpandidoRef.current = soMapaExpandido;
-  }, [soMapaExpandido]);
-
-  useEffect(() => {
-    modo3DRef.current = modo3D;
-  }, [modo3D]);
-
-  const sincronizarCamadasVetoriais = (map: maplibregl.Map) => {
-    if (!map.getStyle()) return;
-    try {
-
-    const {
-      rotas: rList,
-      rotaAtivaId: rAtiva,
-      listaRadares: radList,
-      mostrarRadares: showRad,
-      mostrarPontosNegros: showPn,
-      mostrarTransito: showTraffic,
-      tomtomApiKey: ttKey,
-      corRotaFluorescente: corFluoPref,
-      rotaComCongestionamento: rotaVermelhaTransito,
-    } = latestDataRef.current;
-
-    // 0. Camada de Trânsito nas Vias com Cores (Verde/Amarelo/Vermelho estilo Google Maps via TomTom Flow Tiles)
-    const chaveTT = (ttKey || '').trim();
-    if (showTraffic && chaveTT) {
-      if (!map.getSource('tomtom-traffic-flow')) {
-        map.addSource('tomtom-traffic-flow', {
-          type: 'raster',
-          tiles: [
-            `https://api.tomtom.com/traffic/map/4/tile/flow/relative0/{z}/{x}/{y}.png?key=${encodeURIComponent(
-              chaveTT
-            )}&tileSize=256&thickness=10`,
-          ],
-          tileSize: 256,
-          maxzoom: 18,
-        });
-      }
-      if (!map.getLayer('tomtom-traffic-flow-layer')) {
-        const beforeLayerId = map.getLayer('rotas-casing') ? 'rotas-casing' : undefined;
-        map.addLayer(
-          {
-            id: 'tomtom-traffic-flow-layer',
-            type: 'raster',
-            source: 'tomtom-traffic-flow',
-            paint: {
-              'raster-opacity': 0.88,
-              'raster-contrast': 0.12,
-              'raster-saturation': 0.2,
-            },
-          },
-          beforeLayerId
-        );
-      } else {
-        map.setLayoutProperty('tomtom-traffic-flow-layer', 'visibility', 'visible');
-      }
-    } else if (map.getLayer('tomtom-traffic-flow-layer')) {
-      map.setLayoutProperty('tomtom-traffic-flow-layer', 'visibility', 'none');
-    }
-
-    // 1. Pontos Negros ANSR (círculo de raio + ponto central)
-    const pnPolys: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: showPn
-        ? PONTOS_NEGROS_ANSR.map((pn) =>
-            criarCirculoGeoJSON(pn.lat, pn.lng, pn.raioAlertaMetros)
-          )
-        : [],
-    };
-    const pnPoints: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: showPn
-        ? PONTOS_NEGROS_ANSR.map((pn) => ({
-            type: 'Feature',
-            properties: {
-              via: pn.via,
-              zona: pn.zona,
-              risco: pn.riscoMotociclistas,
-            },
-            geometry: { type: 'Point', coordinates: [pn.lng, pn.lat] },
-          }))
-        : [],
-    };
-
-    if (!map.getSource('pontos-negros-zones')) {
-      map.addSource('pontos-negros-zones', { type: 'geojson', data: pnPolys });
-      map.addLayer({
-        id: 'pontos-negros-fill',
-        type: 'fill',
-        source: 'pontos-negros-zones',
-        paint: { 'fill-color': '#ef4444', 'fill-opacity': 0.15 },
-      });
-      map.addLayer({
-        id: 'pontos-negros-outline',
-        type: 'line',
-        source: 'pontos-negros-zones',
-        paint: { 'line-color': '#ef4444', 'line-width': 1.5 },
-      });
-    } else {
-      (map.getSource('pontos-negros-zones') as maplibregl.GeoJSONSource).setData(pnPolys);
-    }
-
-    if (!map.getSource('pontos-negros-pts')) {
-      map.addSource('pontos-negros-pts', { type: 'geojson', data: pnPoints });
-      map.addLayer({
-        id: 'pontos-negros-circle',
-        type: 'circle',
-        source: 'pontos-negros-pts',
-        paint: {
-          'circle-radius': 6,
-          'circle-color': '#dc2626',
-          'circle-stroke-color': '#fef08a',
-          'circle-stroke-width': 2,
-        },
-      });
-      map.on('click', 'pontos-negros-circle', (e) => {
-        const props = e.features?.[0]?.properties;
-        if (!props) return;
-        new maplibregl.Popup({ offset: 12 })
-          .setLngLat(e.lngLat)
-          .setHTML(
-            `<div style="font-family:sans-serif;min-width:180px;">
-              <strong style="color:#f87171;">⚠️ PONTO NEGRO ANSR (${props.via})</strong><br/>
-              <span style="font-size:12px;">${props.zona}</span><br/>
-              <em style="font-size:11px;color:#cbd5e1;">${props.risco}</em>
-            </div>`
-          )
-          .addTo(map);
-      });
-    } else {
-      (map.getSource('pontos-negros-pts') as maplibregl.GeoJSONSource).setData(pnPoints);
-    }
-
-    // 2. Rotas candidatas e rota ativa (contraste máximo sobre qualquer fundo de mapa)
-    const rotasOrdenadas = [...rList].sort((a, b) =>
-      a.id === rAtiva ? 1 : b.id === rAtiva ? -1 : 0
+    const regioes = obterRegioesOfflineGuardadas();
+    const melhorRegiao = selecionarMelhorRegiaoParaCoordenada(
+      posicaoAtual?.lat ?? origem?.lat ?? 38.7845,
+      posicaoAtual?.lng ?? origem?.lng ?? -9.3358,
+      regioes
     );
-    const rotasGeo: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: rotasOrdenadas.map((r) => {
-        const isAtiva = r.id === rAtiva;
-        // Quando há engarrafamento / trânsito intenso detetado na rota, passa a vermelho vivo (#ef4444)
-        const cor = isAtiva
-          ? rotaVermelhaTransito
-            ? '#ef4444'
-            : corFluoPref && corFluoPref !== 'auto'
-            ? corFluoPref
-            : r.tipoVia === 'sinuosa'
-            ? '#ff2e93'
-            : '#00f0ff'
-          : '#94a3b8';
-        return {
-          type: 'Feature',
-          properties: {
-            id: r.id,
-            ativa: isAtiva ? 1 : 0,
-            cor,
-            largura: isAtiva ? 9 : 3.5,
-            opacidade: isAtiva ? 1 : 0.28,
-          },
-          geometry: {
-            type: 'LineString',
-            coordinates: r.coordenadas.map(([lat, lng]) => [lng, lat]),
-          },
-        };
-      }),
-    };
+    const inicialRegiaoId = melhorRegiao?.id || null;
+    setRegiaoOfflineAtivaId(inicialRegiaoId);
 
-    // 2b. Segmento de aproximação final Off-Road (linha tracejada entre a última estrada e o ponto exato no terreno)
-    const rotaAtivaObjLayer = rList.find((r) => r.id === rAtiva);
-    const offRoadGeo: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: rotaAtivaObjLayer?.aproximacaoOffRoad
-        ? [
-            {
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'LineString',
-                coordinates: [
-                  [
-                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoEstrada[1],
-                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoEstrada[0],
-                  ],
-                  [
-                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoDestino[1],
-                    rotaAtivaObjLayer.aproximacaoOffRoad.pontoDestino[0],
-                  ],
-                ],
-              },
-            },
-          ]
-        : [],
-    };
+    const estiloInicial = construirEstiloMapa(modoDia, perspetivaEfetiva, inicialRegiaoId);
+    estiloChaveAtualRef.current = `${modoDia ? 'dia' : 'noite'}_${perspetivaEfetiva}_${inicialRegiaoId || 'online'}_${offlineMapVersion}`;
 
-    if (!map.getSource('offroad-approach-source')) {
-      map.addSource('offroad-approach-source', { type: 'geojson', data: offRoadGeo });
-      map.addLayer({
-        id: 'offroad-approach-casing',
-        type: 'line',
-        source: 'offroad-approach-source',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#020617',
-          'line-width': 7,
-          'line-opacity': 0.85,
-        },
-      });
-      map.addLayer({
-        id: 'offroad-approach-line',
-        type: 'line',
-        source: 'offroad-approach-source',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#f97316',
-          'line-width': 4,
-          'line-dasharray': [2, 2],
-          'line-opacity': 0.98,
-        },
-      });
-    } else {
-      (map.getSource('offroad-approach-source') as maplibregl.GeoJSONSource).setData(offRoadGeo);
-    }
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: estiloInicial,
+      center: [
+        posicaoAtual?.lng ?? origem?.lng ?? -9.3358,
+        posicaoAtual?.lat ?? origem?.lat ?? 38.7845,
+      ],
+      zoom: 14.5,
+      pitch: getPitchAlvoPorPerspetiva(perspetivaEfetiva, emNavegacao, modoConducaoLivre),
+      bearing: 0,
+      maxPitch: 75,
+      attributionControl: false,
+    });
 
-    if (!map.getSource('rotas-source')) {
-      map.addSource('rotas-source', { type: 'geojson', data: rotasGeo });
-      map.addLayer({
-        id: 'rotas-halo',
-        type: 'line',
-        source: 'rotas-source',
-        filter: ['==', ['get', 'ativa'], 1],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#ffffff',
-          'line-width': 15,
-          'line-opacity': 0.94,
-        },
-      });
-      map.addLayer({
-        id: 'rotas-casing',
-        type: 'line',
-        source: 'rotas-source',
-        filter: ['==', ['get', 'ativa'], 1],
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': '#020617',
-          'line-width': 12,
-          'line-opacity': 0.96,
-        },
-      });
-      map.addLayer({
-        id: 'rotas-line',
-        type: 'line',
-        source: 'rotas-source',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': ['get', 'cor'],
-          'line-width': ['get', 'largura'],
-          'line-opacity': ['get', 'opacidade'],
-        },
-      });
-      map.on('click', 'rotas-line', (e) => {
-        const id = e.features?.[0]?.properties?.id;
-        if (id) latestDataRef.current.onSelectRota(String(id));
-      });
-    } else {
-      (map.getSource('rotas-source') as maplibregl.GeoJSONSource).setData(rotasGeo);
-    }
+    map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-left');
 
-    // 3. Radares SINCRO / OSM / Pessoais
-    const radaresGeo: GeoJSON.FeatureCollection = {
-      type: 'FeatureCollection',
-      features: showRad
-        ? radList.map((rad) => ({
-            type: 'Feature',
-            properties: {
-              id: rad.id,
-              tipo: rad.tipo,
-              via: rad.via,
-              local: rad.local,
-              limite: rad.limiteKmh,
-              cor:
-                rad.tipo === 'pessoal'
-                  ? '#a855f7'
-                  : rad.tipo === 'osm_dinamico'
-                  ? '#38bdf8'
-                  : '#f59e0b',
-            },
-            geometry: { type: 'Point', coordinates: [rad.lng, rad.lat] },
-          }))
-        : [],
-    };
+    map.on('load', () => {
+      setMapReady(true);
+    });
 
-    if (!map.getSource('radares-source')) {
-      map.addSource('radares-source', { type: 'geojson', data: radaresGeo });
-      map.addLayer({
-        id: 'radares-circle',
-        type: 'circle',
-        source: 'radares-source',
-        paint: {
-          'circle-radius': 7,
-          'circle-color': ['get', 'cor'],
-          'circle-stroke-color': '#ffffff',
-          'circle-stroke-width': 2,
-        },
-      });
-      map.on('click', 'radares-circle', (e) => {
-        const props = e.features?.[0]?.properties;
-        if (!props) return;
-        const isPessoal = props.tipo === 'pessoal' && props.id;
-        const container = document.createElement('div');
-        container.style.fontFamily = 'sans-serif';
-        container.style.minWidth = '185px';
-        container.innerHTML = `
-          <strong style="color:${isPessoal ? '#c084fc' : '#fbbf24'};">📷 ${
-          isPessoal ? 'PONTO PESSOAL' : `RADAR (${props.via})`
-        }</strong><br/>
-          <span style="font-size:12px;">${props.local}</span><br/>
-          <strong>Limite: ${props.limite} km/h</strong>
-        `;
-        const popup = new maplibregl.Popup({ offset: 12 }).setLngLat(e.lngLat);
-        if (isPessoal) {
-          const btnRemover = document.createElement('button');
-          btnRemover.type = 'button';
-          btnRemover.textContent = '🗑️ Remover marcação';
-          btnRemover.style.cssText =
-            'margin-top:8px;width:100%;padding:7px 10px;border-radius:8px;border:none;background:#e11d48;color:#fff;font-weight:800;font-size:12px;cursor:pointer;';
-          btnRemover.onclick = () => {
-            latestDataRef.current.onRemoverRadarPessoal?.(String(props.id));
-            popup.remove();
-          };
-          container.appendChild(btnRemover);
-        }
-        popup.setDOMContent(container).addTo(map);
-      });
-    } else {
-      (map.getSource('radares-source') as maplibregl.GeoJSONSource).setData(radaresGeo);
-    }
-    } catch {
-      // Estilo ainda a inicializar; styledata/idle voltará a sincronizar automaticamente
-    }
-  };
-
-  // Inicialização do mapa vetorial MapLibre GL + protocolo PMTiles
-  useEffect(() => {
-    if (!mapContainerRef.current || mapInstanceRef.current) return;
-    let desmontado = false;
-
-    const iniciarMapa = async () => {
-      await inicializarProtocoloPMTiles(maplibregl);
-      if (desmontado || !mapContainerRef.current) return;
-
-      const usarOffline = isPMTilesOfflineAtivo();
-      const nomeArquivo =
-        selecionarArquivoRegiaoParaPosicao(posicaoMoto?.lat, posicaoMoto?.lng) ||
-        getNomeArquivoPMTilesAtivo();
-      arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
-      const estiloInicial = construirEstiloVetorialMapLibre(
-        modoClaro,
-        usarOffline,
-        nomeArquivo,
-        modo3D,
-        estiloMapa,
-        perspetivaMapa
-      );
-
-      const map = new maplibregl.Map({
-        container: mapContainerRef.current,
-        style: estiloInicial,
-        center: [-9.15, 38.75],
-        zoom: 12,
-        pitch: 0,
-        bearing: 0,
-        pixelRatio: typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 2, 3) : 2,
-        attributionControl: { compact: true },
-        dragPan: true,
-        dragRotate: true,
-        touchZoomRotate: true,
-        doubleClickZoom: true,
-        scrollZoom: true,
-      });
-      map.dragPan.enable();
-      map.touchZoomRotate.enable();
-      map.doubleClickZoom.enable();
-
-      map.on('load', () => {
-        mapReadyRef.current = true;
-        sincronizarCamadasVetoriais(map);
-      });
-
-      map.on('style.load', () => {
-        mapReadyRef.current = true;
-        sincronizarCamadasVetoriais(map);
-      });
-
-      map.on('styledata', () => {
-        if (mapReadyRef.current) {
-          sincronizarCamadasVetoriais(map);
-        }
-      });
-
-      map.on('idle', () => {
-        if (mapReadyRef.current) {
-          sincronizarCamadasVetoriais(map);
-        }
-      });
-
-      // Toque Longo (1 segundo = 1000ms) para marcar ponto exato no mapa (inclusive fora de estrada)
-      // Cancela automaticamente se o dedo arrastar (> 10px) ou se houver pinch-zoom (2+ dedos)
-      const canvasEl = map.getCanvasContainer();
-      let lpTimer: number | null = null;
-      let lpStartX = 0;
-      let lpStartY = 0;
-
-      const limparLongPress = () => {
-        if (lpTimer !== null) {
-          window.clearTimeout(lpTimer);
-          lpTimer = null;
-        }
-        if (longPressRingRef.current) {
-          longPressRingRef.current.style.opacity = '0';
-          longPressRingRef.current.style.transform = 'translate(-50%, -50%) scale(0.6)';
-        }
-      };
-
-      const iniciarLongPress = (clientX: number, clientY: number) => {
-        limparLongPress();
-        const rect = canvasEl.getBoundingClientRect();
-        const relX = clientX - rect.left;
-        const relY = clientY - rect.top;
-        lpStartX = clientX;
-        lpStartY = clientY;
-
-        if (longPressRingRef.current) {
-          longPressRingRef.current.style.left = `${relX}px`;
-          longPressRingRef.current.style.top = `${relY}px`;
-          longPressRingRef.current.style.opacity = '1';
-          longPressRingRef.current.style.transform = 'translate(-50%, -50%) scale(1)';
-        }
-
-        lpTimer = window.setTimeout(() => {
-          lpTimer = null;
-          if (longPressRingRef.current) {
-            longPressRingRef.current.style.opacity = '0';
-          }
-          const lngLat = map.unproject([relX, relY]);
-          if (navigator.vibrate) {
-            try {
-              navigator.vibrate(45);
-            } catch {}
-          }
-          onMapLongPressRef.current?.(lngLat.lat, lngLat.lng);
-        }, 1000);
-      };
-
-      const onTouchStartLP = (ev: TouchEvent) => {
-        if (ev.touches.length >= 2) {
-          limparLongPress();
-          // Ao abrir/fechar 2 dedos (pinch-zoom), liberta imediatamente o seguimento automático
-          // para o utilizador ampliar livremente qualquer ponto do mapa sem o GPS puxar de volta.
-          if (seguirMotoRef.current) {
-            seguirMotoRef.current = false;
-            onUserDragMap?.();
-          }
-          return;
-        }
-        if (ev.touches.length !== 1) {
-          limparLongPress();
-          return;
-        }
-        const t = ev.touches[0];
-        iniciarLongPress(t.clientX, t.clientY);
-      };
-
-      const onTouchMoveLP = (ev: TouchEvent) => {
-        if (ev.touches.length !== 1) {
-          limparLongPress();
-          return;
-        }
-        const t = ev.touches[0];
-        if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 10) {
-          limparLongPress();
-        }
-      };
-
-      const onMouseDownLP = (ev: MouseEvent) => {
-        if (ev.button !== 0) return;
-        iniciarLongPress(ev.clientX, ev.clientY);
-      };
-
-      const onMouseMoveLP = (ev: MouseEvent) => {
-        if (lpTimer !== null && Math.hypot(ev.clientX - lpStartX, ev.clientY - lpStartY) > 10) {
-          limparLongPress();
-        }
-      };
-
-      const rootContainerEl = mapContainerRef.current || canvasEl;
-      rootContainerEl.addEventListener('touchstart', onTouchStartLP, { passive: true, capture: true });
-      rootContainerEl.addEventListener('touchmove', onTouchMoveLP, { passive: true, capture: true });
-      rootContainerEl.addEventListener('touchend', limparLongPress, { passive: true, capture: true });
-      rootContainerEl.addEventListener('touchcancel', limparLongPress, { passive: true, capture: true });
-      rootContainerEl.addEventListener('mousedown', onMouseDownLP, { capture: true });
-      rootContainerEl.addEventListener('mousemove', onMouseMoveLP, { capture: true });
-      rootContainerEl.addEventListener('mouseup', limparLongPress, { capture: true });
-      rootContainerEl.addEventListener('mouseleave', limparLongPress, { capture: true });
-
-      if (onMapClick) {
-        map.on('click', (e) => {
-          const features = map.queryRenderedFeatures(e.point, {
-            layers: ['rotas-line', 'radares-circle', 'pontos-negros-circle'].filter((l) =>
-              Boolean(map.getLayer(l))
-            ),
-          });
-          if (features.length > 0) return;
-          onMapClick(e.lngLat.lat, e.lngLat.lng);
-        });
+    // Quando o condutor arrasta ou roda o mapa manualmente, pausa o auto-centrar
+    map.on('dragstart', (e) => {
+      if (e.originalEvent) {
+        onUserInteractedMapRef.current?.();
       }
+    });
+    map.on('rotatestart', (e) => {
+      if (e.originalEvent) {
+        onUserInteractedMapRef.current?.();
+      }
+    });
 
-      const libertarSeguimentoUsuario = () => {
-        if (seguirMotoRef.current) {
-          seguirMotoRef.current = false;
-        }
-        onUserDragMap?.();
-      };
+    map.on('click', (e) => {
+      onMapClickRef.current(e.lngLat.lat, e.lngLat.lng);
+    });
 
-      map.on('dragstart', libertarSeguimentoUsuario);
-      map.on('zoomstart', (ev: any) => {
-        // Apenas liberta se o zoom tiver sido iniciado por gesto do utilizador (originalEvent presente)
-        if (ev?.originalEvent) {
-          libertarSeguimentoUsuario();
-        }
-      });
-      map.on('rotatestart', (ev: any) => {
-        if (ev?.originalEvent) {
-          libertarSeguimentoUsuario();
-        }
-      });
+    // Suporte a toque longo (3 segundos) no ecrã tátil ou rato para marcar ponto no mapa
+    let longPressTimer: number | null = null;
+    let startTouchPos: { x: number; y: number } | null = null;
 
-      mapInstanceRef.current = map;
-
-      const observer = new ResizeObserver(() => {
-        map.resize();
-      });
-      observer.observe(mapContainerRef.current);
+    const cancelarLongPress = () => {
+      if (longPressTimer !== null) {
+        window.clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      startTouchPos = null;
+      setLongPressIndicador(null);
     };
 
-    void iniciarMapa();
+    const containerEl = map.getContainer();
+    const handleTouchStart = (ev: TouchEvent) => {
+      if (ev.touches.length !== 1) {
+        cancelarLongPress();
+        return;
+      }
+      const rect = containerEl.getBoundingClientRect();
+      const x = ev.touches[0].clientX - rect.left;
+      const y = ev.touches[0].clientY - rect.top;
+      startTouchPos = { x, y };
+      setLongPressIndicador({ x, y });
+      longPressTimer = window.setTimeout(() => {
+        const lngLat = map.unproject([x, y]);
+        setLongPressIndicador(null);
+        onMapLongPressRef.current?.(lngLat.lat, lngLat.lng);
+        longPressTimer = null;
+      }, 3000);
+    };
+
+    const handleTouchMove = (ev: TouchEvent) => {
+      if (!startTouchPos || ev.touches.length !== 1) {
+        cancelarLongPress();
+        return;
+      }
+      const rect = containerEl.getBoundingClientRect();
+      const x = ev.touches[0].clientX - rect.left;
+      const y = ev.touches[0].clientY - rect.top;
+      if (Math.hypot(x - startTouchPos.x, y - startTouchPos.y) > 14) {
+        cancelarLongPress();
+      }
+    };
+
+    containerEl.addEventListener('touchstart', handleTouchStart, { passive: true });
+    containerEl.addEventListener('touchmove', handleTouchMove, { passive: true });
+    containerEl.addEventListener('touchend', cancelarLongPress);
+    containerEl.addEventListener('touchcancel', cancelarLongPress);
+
+    map.on('contextmenu', (e) => {
+      e.preventDefault();
+      onMapLongPressRef.current?.(e.lngLat.lat, e.lngLat.lng);
+    });
+
+    mapRef.current = map;
 
     return () => {
-      desmontado = true;
+      containerEl.removeEventListener('touchstart', handleTouchStart);
+      containerEl.removeEventListener('touchmove', handleTouchMove);
+      containerEl.removeEventListener('touchend', cancelarLongPress);
+      containerEl.removeEventListener('touchcancel', cancelarLongPress);
+      map.remove();
+      mapRef.current = null;
+      setMapReady(false);
     };
   }, []);
 
-  // Reagir a alterações de Tema (Dia/Noite), nova região PMTiles ou mudança de região GPS
-  const arquivoRegiaoAtual = isPMTilesOfflineAtivo()
-    ? selecionarArquivoRegiaoParaPosicao(posicaoMoto?.lat, posicaoMoto?.lng) ||
-      getNomeArquivoPMTilesAtivo()
-    : null;
-
+  // Redimensionar automaticamente o canvas WebGL quando o painel lateral abre/fecha ou roda o telemóvel
   useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map || !mapReadyRef.current) return;
-    const usarOffline = isPMTilesOfflineAtivo();
-    const nomeArquivo = arquivoRegiaoAtual || getNomeArquivoPMTilesAtivo();
-    arquivoPMTilesEmUsoRef.current = usarOffline ? nomeArquivo : null;
-    const novoEstilo = construirEstiloVetorialMapLibre(modoClaro, usarOffline, nomeArquivo, modo3D, estiloMapa, perspetivaMapa);
-    map.setStyle(novoEstilo);
+    const map = mapRef.current;
+    const el = mapContainerRef.current;
+    if (!map || !el) return;
+
+    const ro = new ResizeObserver(() => {
+      map.resize();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Troca automática da região PMTiles conforme o GPS da mota cruza fronteiras (ex: PT -> Andaluzia)
+  useEffect(() => {
+    const regioes = obterRegioesOfflineGuardadas();
+    const alvo = posicaoAtual || destino || origem;
+    const melhor = selecionarMelhorRegiaoParaCoordenada(
+      alvo?.lat ?? 38.7845,
+      alvo?.lng ?? -9.3358,
+      regioes
+    );
+    const novoId = melhor?.id || null;
+    if (novoId !== regiaoOfflineAtivaId) {
+      setRegiaoOfflineAtivaId(novoId);
+    }
+  }, [posicaoAtual?.lat, posicaoAtual?.lng, destino?.lat, destino?.lng, offlineMapVersion]);
+
+  // Alternar estilo do mapa (Dia / Noite / 4 Vistas / Região Offline PMTiles) sem destruir a câmara
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const novaChave = `${modoDia ? 'dia' : 'noite'}_${perspetivaEfetiva}_${regiaoOfflineAtivaId || 'online'}_${offlineMapVersion}`;
+    if (estiloChaveAtualRef.current === novaChave) return;
+    estiloChaveAtualRef.current = novaChave;
+
+    setMapReady(false);
+    map.setStyle(construirEstiloMapa(modoDia, perspetivaEfetiva, regiaoOfflineAtivaId));
     map.once('styledata', () => {
-      sincronizarCamadasVetoriais(map);
+      setMapReady(true);
     });
-    const reSyncTimer = window.setTimeout(() => {
-      sincronizarCamadasVetoriais(map);
-    }, 180);
-    return () => window.clearTimeout(reSyncTimer);
-  }, [modoClaro, estiloMapa, perspetivaMapa, offlineMapVersion, arquivoRegiaoAtual, modo3D]);
+  }, [modoDia, perspetivaEfetiva, regiaoOfflineAtivaId, offlineMapVersion]);
 
+  // Ajustar inclinação (2D vs 3D Simples vs Bird View vs Carta Militar)
   useEffect(() => {
-    const timer = setTimeout(() => {
-      mapInstanceRef.current?.resize();
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [layoutTrigger, modoHeadingUp]);
-
-  // Sincronizar camadas GeoJSON e trânsito nas vias (rotas, radares, pontos negros, fluxo TomTom)
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map || !mapReadyRef.current) return;
-    sincronizarCamadasVetoriais(map);
-  }, [rotas, rotaAtivaId, listaRadares, mostrarRadares, mostrarPontosNegros, mostrarTransito, tomtomApiKey, corRotaFluorescente]);
-
-  // Marcadores de Incidentes de Trânsito (TomTom)
-  useEffect(() => {
-    const map = mapInstanceRef.current;
+    const map = mapRef.current;
     if (!map) return;
-
-    incidenteMarkersRef.current.forEach((m) => m.remove());
-    incidenteMarkersRef.current = [];
-
-    if (!mostrarTransito || !incidentesTransito || incidentesTransito.length === 0) return;
-
-    incidentesTransito.forEach((inc) => {
-      const cor =
-        inc.tipo === 'corte_estrada'
-          ? '#ef4444'
-          : inc.tipo === 'acidente'
-          ? '#f97316'
-          : inc.tipo === 'engarrafamento'
-          ? '#eab308'
-          : '#38bdf8';
-      const emoji =
-        inc.tipo === 'corte_estrada'
-          ? '⛔'
-          : inc.tipo === 'acidente'
-          ? '💥'
-          : inc.tipo === 'engarrafamento'
-          ? '🚦'
-          : '🚧';
-
-      const el = document.createElement('div');
-      el.style.cssText = `width:28px;height:28px;border-radius:9999px;background:#0f172a;border:2.5px solid ${cor};display:flex;align-items:center;justify-content:center;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,0.65);cursor:pointer;`;
-      el.textContent = emoji;
-
-      const popup = new maplibregl.Popup({ offset: 14 }).setHTML(
-        `<div style="font-family:sans-serif;min-width:190px;">
-          <strong style="color:${cor};">${emoji} ${inc.titulo} (${inc.via})</strong><br/>
-          <span style="font-size:12px;">${inc.descricao}</span><br/>
-          ${inc.atrasoMin > 0 ? `<strong>Atraso estimado: +${inc.atrasoMin} min</strong>` : ''}
-        </div>`
-      );
-
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([inc.lng, inc.lat])
-        .setPopup(popup)
-        .addTo(map);
-
-      incidenteMarkersRef.current.push(marker);
+    map.easeTo({
+      pitch: getPitchAlvoPorPerspetiva(perspetivaEfetiva, emNavegacao, modoConducaoLivre),
+      zoom: getZoomAlvoPorPerspetiva(perspetivaEfetiva, emNavegacao, modoConducaoLivre),
+      duration: 500,
     });
-    if (mapInstanceRef.current && mapInstanceRef.current.isStyleLoaded()) {
-      sincronizarCamadasVetoriais(mapInstanceRef.current);
-    }
-  }, [mostrarTransito, incidentesTransito, rotaComCongestionamento]);
+  }, [perspetivaEfetiva]);
 
-  // Marcadores de Partida, Paragem e Destino + Enquadramento inicial
+  // Focar suavemente o mapa numa manobra específica quando o piloto toca na caixa de instruções
   useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
+    const map = mapRef.current;
+    if (!map || !manobraFocada) return;
 
-    endpointMarkersRef.current.forEach((m) => m.remove());
-    endpointMarkersRef.current = [];
-
-    const bounds = new maplibregl.LngLatBounds();
-    let hasPoints = false;
-
-    const criarDot = (cor: string, tamanho: number, titulo: string, sub: string, lat: number, lng: number) => {
-      const el = document.createElement('div');
-      el.style.cssText = `width:${tamanho}px;height:${tamanho}px;border-radius:9999px;background:${cor};border:2.5px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.7);`;
-      const marker = new maplibregl.Marker({ element: el })
-        .setLngLat([lng, lat])
-        .setPopup(new maplibregl.Popup({ offset: 12 }).setHTML(`<b>${titulo}:</b> ${sub}`))
-        .addTo(map);
-      endpointMarkersRef.current.push(marker);
-      bounds.extend([lng, lat]);
-      hasPoints = true;
-    };
-
-    if (origem) criarDot('#10b981', 16, 'Partida', origem.nome, origem.lat, origem.lng);
-    if (paragemIntermedia)
-      criarDot('#06b6d4', 18, 'Paragem', paragemIntermedia.nome, paragemIntermedia.lat, paragemIntermedia.lng);
-    if (destino) criarDot('#f59e0b', 20, 'Destino', destino.nome, destino.lat, destino.lng);
-
-    const rotaAtivaObj = rotas.find((r) => r.id === rotaAtivaId);
-    if (rotaAtivaObj) {
-      rotaAtivaObj.coordenadas.forEach(([lat, lng]) => {
-        bounds.extend([lng, lat]);
-        hasPoints = true;
-      });
+    if (manobraFocadaMarkerRef.current) {
+      manobraFocadaMarkerRef.current.remove();
+      manobraFocadaMarkerRef.current = null;
     }
-
-    const routeKey = `${destino?.lat}-${destino?.lng}-${paragemIntermedia?.lat}-${rotaAtivaId}-${rotas.length}-${seguirMoto}`;
-    if (hasPoints && !seguirMoto && hasFittedBoundsRef.current !== routeKey) {
-      hasFittedBoundsRef.current = routeKey;
-      map.fitBounds(bounds, {
-        padding: { top: 45, bottom: 45, left: 45, right: 45 },
-        pitch: 0,
-        bearing: 0,
-        maxZoom: 15,
-        duration: 450,
-      });
-    }
-  }, [origem, paragemIntermedia, destino, rotas, rotaAtivaId, seguirMoto]);
-
-  // Marcador tático pulsante para o ponto selecionado via toque longo (1s)
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-
-    if (pendingMarkerRef.current) {
-      pendingMarkerRef.current.remove();
-      pendingMarkerRef.current = null;
-    }
-
-    if (!pontoLongPressPendente) return;
 
     const el = document.createElement('div');
-    el.style.cssText =
-      'width:34px;height:34px;border-radius:9999px;background:rgba(249,115,22,0.22);border:3px solid #f97316;display:flex;align-items:center;justify-content:center;box-shadow:0 0 18px rgba(249,115,22,0.85);';
-    el.innerHTML =
-      '<div style="width:10px;height:10px;border-radius:9999px;background:#ffffff;border:2px solid #ea580c;"></div>';
+    el.innerHTML = `<div style="position:relative;display:flex;align-items:center;justify-content:center;width:44px;height:44px;">
+      <div style="position:absolute;inset:0;border-radius:9999px;background:rgba(56,189,248,0.35);border:2px solid #38bdf8;animation:ping 1.2s cubic-bezier(0,0,0.2,1) infinite;"></div>
+      <div style="width:20px;height:20px;border-radius:9999px;background:#0ea5e9;border:3px solid #ffffff;box-shadow:0 0 16px rgba(14,165,233,0.95);"></div>
+    </div>`;
 
-    pendingMarkerRef.current = new maplibregl.Marker({ element: el })
-      .setLngLat([pontoLongPressPendente.lng, pontoLongPressPendente.lat])
-      .addTo(map);
-  }, [pontoLongPressPendente]);
-
-  // Destacar e centrar no mapa a próxima curva/manobra ao premir "Próx. Curva"
-  useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-
-    if (maneuverFocusMarkerRef.current) {
-      maneuverFocusMarkerRef.current.remove();
-      maneuverFocusMarkerRef.current = null;
-    }
-
-    if (!manobraFocada) return;
-
-    const el = document.createElement('div');
-    el.style.cssText =
-      'display:flex;flex-direction:column;align-items:center;pointer-events:none;transform:translateY(-10px);';
-    el.innerHTML = `
-      <div style="background:rgba(2,6,23,0.92);color:#fde047;border:2px solid #facc15;border-radius:10px;padding:3px 8px;font-size:11px;font-weight:900;white-space:nowrap;max-width:210px;overflow:hidden;text-overflow:ellipsis;box-shadow:0 4px 14px rgba(0,0,0,0.85);margin-bottom:4px;">
-        ↪ ${manobraFocada.instrucao}
-      </div>
-      <div style="width:36px;height:36px;border-radius:9999px;background:rgba(250,204,21,0.28);border:3px solid #facc15;display:flex;align-items:center;justify-content:center;box-shadow:0 0 22px rgba(250,204,21,0.95);">
-        <div style="width:12px;height:12px;border-radius:9999px;background:#ffffff;border:2.5px solid #ca8a04;"></div>
-      </div>
-    `;
-
-    maneuverFocusMarkerRef.current = new maplibregl.Marker({ element: el })
+    manobraFocadaMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
       .setLngLat([manobraFocada.lng, manobraFocada.lat])
       .addTo(map);
 
@@ -963,152 +422,362 @@ export const FreeRideView: React.FC<MapViewProps> = ({
       zoom: Math.max(map.getZoom(), 16.2),
       duration: 550,
     });
-  }, [manobraFocada]);
 
-  // Atualizar coordenada alvo da mota e criar cursor direcional GPU
+    const timer = window.setTimeout(() => {
+      if (manobraFocadaMarkerRef.current) {
+        manobraFocadaMarkerRef.current.remove();
+        manobraFocadaMarkerRef.current = null;
+      }
+    }, 6500);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [manobraFocada?.trigger]);
+
+  // Desenhar rotas vetoriais de alto contraste + Edifícios 3D suaves em navegação
   useEffect(() => {
-    const map = mapInstanceRef.current;
-    if (!map || !posicaoMoto || !Number.isFinite(posicaoMoto.lat) || !Number.isFinite(posicaoMoto.lng)) return;
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
 
-    targetPosRef.current = { lat: posicaoMoto.lat, lng: posicaoMoto.lng };
-    if (!renderedPosRef.current) {
-      renderedPosRef.current = { lat: posicaoMoto.lat, lng: posicaoMoto.lng };
+    // Limpar camadas anteriores de rotas
+    const style = map.getStyle();
+    if (style && style.layers) {
+      for (const layer of style.layers) {
+        if (layer.id.startsWith('motoatlas-route-')) {
+          if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+        }
+      }
+    }
+    if (style && style.sources) {
+      for (const srcId of Object.keys(style.sources)) {
+        if (srcId.startsWith('motoatlas-route-src-')) {
+          if (map.getSource(srcId)) map.removeSource(srcId);
+        }
+      }
     }
 
-    if (!motoMarkerRef.current) {
-      const el = document.createElement('div');
-      el.style.cssText =
-        'width:56px;height:56px;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:35;filter:drop-shadow(0 6px 12px rgba(2,6,23,0.82));';
-      el.innerHTML = `
-        <svg viewBox="0 0 56 56" width="56" height="56" style="overflow:visible;">
-          <circle cx="28" cy="28" r="24" fill="#ffffff" stroke="#0284c7" stroke-width="3"/>
-          <polygon points="28,10 40,38 28,31.5 16,38" fill="#0284c7" stroke="#0369a1" stroke-width="1.2" stroke-linejoin="round"/>
-        </svg>
-      `;
+    if (rotas.length === 0) return;
 
-      motoMarkerRef.current = new maplibregl.Marker({
-        element: el,
-        anchor: 'center',
-        rotationAlignment: 'map',
-        pitchAlignment: 'viewport',
-      })
-        .setLngLat([posicaoMoto.lng, posicaoMoto.lat])
-        .setRotation(safeHeading)
+    // Ordenar para que a rota selecionada fique sempre por cima das alternativas
+    const rotasOrdenadas = [...rotas].sort((a, b) => {
+      if (a.id === rotaSelecionadaId) return 1;
+      if (b.id === rotaSelecionadaId) return -1;
+      return 0;
+    });
+
+    rotasOrdenadas.forEach((rota) => {
+      const selecionada = rota.id === rotaSelecionadaId;
+      const temCorPersonalizada =
+        typeof corRotaFluorescente === 'string' &&
+        corRotaFluorescente !== 'auto' &&
+        corRotaFluorescente.startsWith('#');
+
+      const corPrincipal = temCorPersonalizada
+        ? corRotaFluorescente
+        : rota.tipoVia === 'sinuosa'
+        ? '#ff2e93' // Rosa Néon Fluorescente
+        : rota.tipoVia === 'sem_portagens'
+        ? '#39ff14' // Verde Lima Fluorescente
+        : '#00f0ff'; // Ciano Elétrico Fluorescente
+
+      const corGlow = temCorPersonalizada
+        ? corRotaFluorescente
+        : rota.tipoVia === 'sinuosa'
+        ? '#f43f5e'
+        : rota.tipoVia === 'sem_portagens'
+        ? '#10b981'
+        : '#0284c7';
+
+      const geojsonCoords = rota.coordenadas.map((c) => [c[1], c[0]]);
+      const srcId = `motoatlas-route-src-${rota.id}`;
+      const casingId = `motoatlas-route-casing-${rota.id}`;
+      const glowId = `motoatlas-route-glow-${rota.id}`;
+      const lineId = `motoatlas-route-line-${rota.id}`;
+
+      map.addSource(srcId, {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          properties: { rotaId: rota.id },
+          geometry: {
+            type: 'LineString',
+            coordinates: geojsonCoords,
+          },
+        },
+      });
+
+      // Borda escura exterior para destacar a rota em qualquer fundo (dia ou noite)
+      map.addLayer({
+        id: casingId,
+        type: 'line',
+        source: srcId,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': modoDia ? '#020617' : '#000000',
+          'line-width': selecionada ? 14 : 7,
+          'line-opacity': selecionada ? 0.95 : 0.45,
+        },
+      });
+
+      // Aura Néon Fluorescente exterior para visibilidade instantânea ao sol ou à noite
+      if (selecionada) {
+        map.addLayer({
+          id: glowId,
+          type: 'line',
+          source: srcId,
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': corGlow,
+            'line-width': 22,
+            'line-blur': 10,
+            'line-opacity': modoDia ? 0.48 : 0.72,
+          },
+        });
+      }
+
+      // Linha central vibrante fluorescente
+      map.addLayer({
+        id: lineId,
+        type: 'line',
+        source: srcId,
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': corPrincipal,
+          'line-width': selecionada ? 8.5 : 4.5,
+          'line-opacity': selecionada ? 1 : 0.55,
+        },
+      });
+
+      // Clicar na rota alternativa seleciona-a
+      map.on('click', lineId, () => {
+        onSelectRotaRef.current(rota.id);
+      });
+      map.on('mouseenter', lineId, () => {
+        map.getCanvas().style.cursor = 'pointer';
+      });
+      map.on('mouseleave', lineId, () => {
+        map.getCanvas().style.cursor = '';
+      });
+    });
+
+    // Ajustar enquadramento (fitBounds) apenas quando em pré-visualização da rota
+    if (!emNavegacao && !modoConducaoLivre) {
+      const rotaAtiva = rotas.find((r) => r.id === rotaSelecionadaId) || rotas[0];
+      if (rotaAtiva && rotaAtiva.coordenadas.length > 1) {
+        const bounds = new maplibregl.LngLatBounds();
+        for (const c of rotaAtiva.coordenadas) {
+          bounds.extend([c[1], c[0]]);
+        }
+        map.fitBounds(bounds, {
+          padding: { top: 60, bottom: 70, left: 45, right: 45 },
+          pitch: perspetivaEfetiva === 'bird_view' ? 50 : perspetivaEfetiva === '3d_simples' ? 35 : 0,
+          bearing: 0,
+          duration: 650,
+        });
+      }
+    }
+  }, [rotas, rotaSelecionadaId, emNavegacao, modoConducaoLivre, modoDia, perspetivaEfetiva, corRotaFluorescente, mapReady]);
+
+  // Atualizar marcadores (Origem, Paragem, Destino, Radares, ANSR, Trânsito)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (origemMarkerRef.current) {
+      origemMarkerRef.current.remove();
+      origemMarkerRef.current = null;
+    }
+    if (destinoMarkerRef.current) {
+      destinoMarkerRef.current.remove();
+      destinoMarkerRef.current = null;
+    }
+    if (paragemMarkerRef.current) {
+      paragemMarkerRef.current.remove();
+      paragemMarkerRef.current = null;
+    }
+    for (const m of extraMarkersRef.current) {
+      m.remove();
+    }
+    extraMarkersRef.current = [];
+
+    if (origem) {
+      const el = document.createElement('div');
+      el.innerHTML = `<div style="background:#059669;color:#ffffff;font-weight:900;font-size:11px;padding:3px 7px;border-radius:999px;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.65);white-space:nowrap;">A</div>`;
+      origemMarkerRef.current = new maplibregl.Marker({ element: el })
+        .setLngLat([origem.lng, origem.lat])
         .addTo(map);
     }
-  }, [posicaoMoto, safeHeading]);
 
-  // Loop contínuo a 60fps para rotação nativa MapLibre (bearing + pitch 3D) e interpolação suave
+    if (paragemIntermedia) {
+      const el = document.createElement('div');
+      el.innerHTML = `<div style="background:#0284c7;color:#ffffff;font-weight:900;font-size:11px;padding:3px 7px;border-radius:999px;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.65);white-space:nowrap;">☕ Paragem</div>`;
+      paragemMarkerRef.current = new maplibregl.Marker({ element: el })
+        .setLngLat([paragemIntermedia.lng, paragemIntermedia.lat])
+        .addTo(map);
+    }
+
+    if (destino) {
+      const el = document.createElement('div');
+      el.innerHTML = `<div style="background:#e11d48;color:#ffffff;font-weight:900;font-size:11px;padding:3px 7px;border-radius:999px;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.65);white-space:nowrap;">B • ${destino.nome}</div>`;
+      destinoMarkerRef.current = new maplibregl.Marker({ element: el })
+        .setLngLat([destino.lng, destino.lat])
+        .addTo(map);
+    }
+
+    radaresAtivos.forEach((rad) => {
+      const ehPessoal = rad.tipo === 'pessoal';
+      const corFundo = ehPessoal ? '#9333ea' : '#f59e0b';
+      const corTexto = ehPessoal ? '#ffffff' : '#0f172a';
+      const el = document.createElement('div');
+      el.innerHTML = `<div title="${rad.via} (${rad.local}) - Limite ${rad.limiteKmh} km/h${
+        ehPessoal ? ' (Toca para remover)' : ''
+      }" style="background:${corFundo};color:${corTexto};font-weight:900;font-size:10px;padding:2px 6px;border-radius:8px;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.65);cursor:${
+        ehPessoal ? 'pointer' : 'default'
+      };">${ehPessoal ? '📌' : '📷'} ${rad.limiteKmh}</div>`;
+
+      if (ehPessoal && onRemoverRadarPessoal) {
+        el.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          onRemoverRadarPessoal(rad.id);
+        });
+      }
+
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([rad.lng, rad.lat]).addTo(map);
+      extraMarkersRef.current.push(mk);
+    });
+
+    pontosNegrosAtivos.forEach((pn) => {
+      const el = document.createElement('div');
+      el.innerHTML = `<div title="Ponto Negro ANSR: ${pn.via}" style="background:#dc2626;color:#ffffff;font-weight:900;font-size:10px;padding:2px 6px;border-radius:8px;border:2px solid #fef08a;box-shadow:0 2px 6px rgba(0,0,0,0.65);">⚠️ ANSR</div>`;
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([pn.lng, pn.lat]).addTo(map);
+      extraMarkersRef.current.push(mk);
+    });
+
+    incidentesAtivos.forEach((inc) => {
+      const icone =
+        inc.tipo === 'acidente'
+          ? '💥'
+          : inc.tipo === 'estrada_cortada'
+          ? '⛔'
+          : inc.tipo === 'obras'
+          ? '🚧'
+          : '🐢';
+      const el = document.createElement('div');
+      el.innerHTML = `<div title="${inc.titulo} (${inc.via}): ${inc.descricao}" style="background:#ea580c;color:#ffffff;font-weight:900;font-size:10px;padding:2px 6px;border-radius:8px;border:2px solid #ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.65);">${icone}</div>`;
+      const mk = new maplibregl.Marker({ element: el }).setLngLat([inc.lng, inc.lat]).addTo(map);
+      extraMarkersRef.current.push(mk);
+    });
+  }, [
+    origem,
+    destino,
+    paragemIntermedia,
+    radaresAtivos,
+    onRemoverRadarPessoal,
+    pontosNegrosAtivos,
+    incidentesAtivos,
+  ]);
+
+  // Atualizar Cursor da Mota & Câmara 3D Heading-Up suave (estilo Waze / TomTom Rider)
   useEffect(() => {
-    let rafId: number;
-    let lastTs = performance.now();
+    const map = mapRef.current;
+    if (!map || !posicaoAtual) return;
 
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
-      lastTs = now;
-
-      const alphaRot = 1 - Math.exp(-18 * dt);
-      const alphaPos = 1 - Math.exp(-12 * dt);
-
-      const diffAng = deltaAngularCurto(renderedHeadingRef.current, targetHeadingRef.current);
-      if (Math.abs(diffAng) > 0.05) {
-        renderedHeadingRef.current = (renderedHeadingRef.current + diffAng * alphaRot + 360) % 360;
-      } else {
-        renderedHeadingRef.current = targetHeadingRef.current;
+    // Determinar o rumo mais preciso (sensor GPS ou direção do próximo segmento da rota)
+    let rumoEfetivo = headingGraus;
+    if (rumoEfetivo === 0 && rotas.length > 0 && rotaSelecionadaId) {
+      const rAtiva = rotas.find((r) => r.id === rotaSelecionadaId);
+      if (rAtiva && rAtiva.coordenadas.length > 1) {
+        rumoEfetivo = calcularBearing(
+          rAtiva.coordenadas[0][0],
+          rAtiva.coordenadas[0][1],
+          rAtiva.coordenadas[1][0],
+          rAtiva.coordenadas[1][1]
+        );
       }
+    }
 
-      const angAtual = renderedHeadingRef.current;
-      const map = mapInstanceRef.current;
-      const targetPos = targetPosRef.current;
-      const currPos = renderedPosRef.current;
+    // Criar ou atualizar o marcador 3D da Mota
+    if (!motoMarkerRef.current) {
+      const el = document.createElement('div');
+      el.className = 'motoatlas-bike-puck';
+      el.innerHTML = `
+        <div style="width:52px;height:52px;display:flex;align-items:center;justify-content:center;position:relative;">
+          <div style="position:absolute;inset:2px;border-radius:9999px;background:radial-gradient(circle, rgba(56,189,248,0.42) 0%, rgba(56,189,248,0) 72%);"></div>
+          <svg width="42" height="42" viewBox="0 0 42 42" style="filter:drop-shadow(0 4px 8px rgba(0,0,0,0.75));">
+            <polygon points="21,3 36,35 21,28 6,35" fill="#0ea5e9" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round" />
+            <polygon points="21,7 31,31 21,26" fill="#38bdf8" opacity="0.85" />
+          </svg>
+        </div>
+      `;
+      motoMarkerRef.current = new maplibregl.Marker({
+        element: el,
+        rotationAlignment: 'map',
+        pitchAlignment: 'map',
+      })
+        .setLngLat([posicaoAtual.lng, posicaoAtual.lat])
+        .setRotation(rumoEfetivo)
+        .addTo(map);
+    } else {
+      motoMarkerRef.current.setLngLat([posicaoAtual.lng, posicaoAtual.lat]);
+      motoMarkerRef.current.setRotation(rumoEfetivo);
+    }
 
-      if (map && targetPos && currPos && motoMarkerRef.current) {
-        const dLat = targetPos.lat - currPos.lat;
-        const dLng = targetPos.lng - currPos.lng;
-        if (Math.abs(dLat) > 0.003 || Math.abs(dLng) > 0.003) {
-          currPos.lat = targetPos.lat;
-          currPos.lng = targetPos.lng;
-        } else {
-          currPos.lat += dLat * alphaPos;
-          currPos.lng += dLng * alphaPos;
-        }
+    // Seguir a moto no mapa (Modo Heading-Up em navegação ou condução livre)
+    if (seguirMoto) {
+      const emMovimentoAtivo = emNavegacao || modoConducaoLivre;
+      const bearingAlvo = emMovimentoAtivo && modoHeadingUp ? rumoEfetivo : 0;
+      const pitchAlvo = getPitchAlvoPorPerspetiva(
+        perspetivaEfetiva,
+        emNavegacao,
+        modoConducaoLivre
+      );
+      const zoomAlvo = getZoomAlvoPorPerspetiva(
+        perspetivaEfetiva,
+        emNavegacao,
+        modoConducaoLivre
+      );
 
-        motoMarkerRef.current.setLngLat([currPos.lng, currPos.lat]);
-        motoMarkerRef.current.setRotation(angAtual);
-
-        if (seguirMotoRef.current) {
-          const isFullMap = soMapaExpandidoRef.current;
-          const viewMode = perspetivaMapaRef.current;
-          const height = map.getContainer().clientHeight || 400;
-          const isLandscape = (map.getContainer().clientWidth || 0) > height;
-
-          let minZ = isFullMap ? 17.7 : 17.1;
-          let maxZ = isFullMap ? 18.4 : 17.6;
-          let targetPitch = modoHeadingUpRef.current ? (isFullMap ? 64 : 52) : isFullMap ? 45 : 28;
-          let offsetRatio = isFullMap ? (isLandscape ? 0.34 : 0.52) : 0.40;
-
-          if (viewMode === '2d') {
-            minZ = isFullMap ? 16.8 : 16.3;
-            maxZ = 17.6;
-            targetPitch = 0;
-            offsetRatio = isFullMap ? (isLandscape ? 0.14 : 0.24) : 0.18;
-          } else if (viewMode === 'bird_view') {
-            minZ = isFullMap ? 16.2 : 15.7;
-            maxZ = 17.0;
-            targetPitch = modoHeadingUpRef.current ? (isFullMap ? 44 : 38) : 34;
-            offsetRatio = isFullMap ? (isLandscape ? 0.26 : 0.40) : 0.30;
-          } else if (viewMode === 'carta_militar') {
-            minZ = isFullMap ? 15.4 : 15.0;
-            maxZ = 16.5;
-            targetPitch = 0;
-            offsetRatio = isFullMap ? (isLandscape ? 0.12 : 0.20) : 0.14;
-          }
-
-          const currentZoom = Number.isFinite(map.getZoom()) ? map.getZoom() : minZ;
-          const targetZoom = Math.min(Math.max(currentZoom, minZ), maxZ);
-          const offsetTop = Math.round(height * offsetRatio);
-
-          map.jumpTo({
-            center: [currPos.lng, currPos.lat],
-            zoom: targetZoom,
-            bearing: modoHeadingUpRef.current ? angAtual : 0,
-            pitch: targetPitch,
-            padding: { top: offsetTop, bottom: 0, left: 0, right: 0 },
-          });
-        }
-      }
-
-      rafId = requestAnimationFrame(tick);
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
+      map.easeTo({
+        center: [posicaoAtual.lng, posicaoAtual.lat],
+        bearing: bearingAlvo,
+        pitch: pitchAlvo,
+        zoom: zoomAlvo,
+        // Desloca a mota ligeiramente para o terço inferior do ecrã em navegação para ver mais estrada à frente
+        padding: emMovimentoAtivo
+          ? { top: 140, bottom: 20, left: 0, right: 0 }
+          : { top: 0, bottom: 0, left: 0, right: 0 },
+        duration: 420,
+        easing: (t) => t,
+      });
+    }
+  }, [
+    posicaoAtual,
+    headingGraus,
+    modoHeadingUp,
+    seguirMoto,
+    recenterTrigger,
+    emNavegacao,
+    modoConducaoLivre,
+    perspetivaEfetiva,
+    rotas,
+    rotaSelecionadaId,
+  ]);
 
   return (
-    <div className="relative w-full h-full overflow-hidden bg-slate-950">
-      <div ref={mapContainerRef} className="w-full h-full min-h-[220px] z-0" />
-      {/* Indicador visual tático no dedo durante o toque longo de 1 segundo */}
-      <div
-        ref={longPressRingRef}
-        style={{
-          position: 'absolute',
-          left: 0,
-          top: 0,
-          width: '64px',
-          height: '64px',
-          opacity: 0,
-          transform: 'translate(-50%, -50%) scale(0.6)',
-          transition: 'opacity 140ms ease-out, transform 1000ms cubic-bezier(0.16, 1, 0.3, 1)',
-          pointerEvents: 'none',
-          zIndex: 1200,
-        }}
-        className="rounded-full border-4 border-amber-400 bg-amber-400/20 shadow-[0_0_24px_rgba(251,191,36,0.75)] flex items-center justify-center"
-      >
-        <div className="w-2.5 h-2.5 rounded-full bg-white border-2 border-amber-500" />
-      </div>
+    <div className="relative w-full h-full z-0">
+      <div ref={mapContainerRef} className="w-full h-full" />
+      {longPressIndicador && (
+        <div
+          style={{ left: longPressIndicador.x, top: longPressIndicador.y }}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 z-[1150] flex flex-col items-center"
+        >
+          <div className="w-16 h-16 rounded-full border-4 border-amber-400 bg-amber-400/20 animate-ping" />
+          <span className="mt-1 px-2 py-0.5 rounded-full bg-slate-950/90 border border-amber-400 text-[10px] font-black text-amber-300 whitespace-nowrap shadow-lg">
+            A marcar ponto (3s)...
+          </span>
+        </div>
+      )}
     </div>
   );
 };
-
-export default FreeRideView;

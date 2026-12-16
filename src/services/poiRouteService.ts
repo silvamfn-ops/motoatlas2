@@ -1,38 +1,46 @@
+import { distanciaMinimaARotaMetros } from '../data/pontosNegrosPT';
 import { LocalPonto } from './routingService';
-import { calcularDistanciaMetros } from '../data/pontosNegrosPT';
 
 export interface ParagemRota extends LocalPonto {
+  id: string;
   categoria: 'combustivel' | 'cafe';
-  distanciaAoTrajetoMetros: number;
+  distanciaRotaMetros: number;
 }
 
+/**
+ * Procura postos de combustível ou cafés/áreas de descanso situados a menos de 1.5 km
+ * ao longo do trajeto ativo (usando OpenStreetMap Overpass API).
+ */
 export async function procurarParagensNaRota(
-  coordenadasRota: Array<[number, number]>,
+  coordenadasRota: [number, number][],
   categoria: 'combustivel' | 'cafe'
 ): Promise<ParagemRota[]> {
-  if (!coordenadasRota || coordenadasRota.length === 0) return [];
+  if (!coordenadasRota || coordenadasRota.length < 2) return [];
 
-  const indices = [
-    Math.floor(coordenadasRota.length * 0.2),
-    Math.floor(coordenadasRota.length * 0.45),
-    Math.floor(coordenadasRota.length * 0.7),
-    Math.floor(coordenadasRota.length * 0.9),
-  ];
+  let minLat = 90,
+    maxLat = -90,
+    minLng = 180,
+    maxLng = -180;
 
-  const pontosUnicos = Array.from(new Set(indices))
-    .map((idx) => coordenadasRota[idx])
-    .filter(Boolean);
+  for (const [lat, lng] of coordenadasRota) {
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+  }
 
-  const amenityFilter =
+  // Margem de ~2km em torno da caixa da rota
+  const pad = 0.02;
+  const bbox = `${(minLat - pad).toFixed(4)},${(minLng - pad).toFixed(4)},${(
+    maxLat + pad
+  ).toFixed(4)},${(maxLng + pad).toFixed(4)}`;
+
+  const filtroAmenity =
     categoria === 'combustivel'
-      ? 'node["amenity"="fuel"]'
-      : 'node["amenity"~"cafe|restaurant|fast_food"]';
+      ? `node["amenity"="fuel"](${bbox});way["amenity"="fuel"](${bbox});`
+      : `node["amenity"~"cafe|restaurant|fast_food"](${bbox});`;
 
-  const subQueries = pontosUnicos
-    .map(([lat, lng]) => `${amenityFilter}(around:1500,${lat.toFixed(4)},${lng.toFixed(4)});`)
-    .join('\n');
-
-  const query = `[out:json][timeout:8];(\n${subQueries}\n);out body 12;`;
+  const query = `[out:json][timeout:8];(${filtroAmenity});out center 40;`;
 
   try {
     const res = await fetch('https://overpass-api.de/api/interpreter', {
@@ -41,46 +49,40 @@ export async function procurarParagensNaRota(
     });
     if (!res.ok) return [];
     const data = await res.json();
-    const elements = data.elements || [];
+    const elementos = data.elements || [];
 
     const resultados: ParagemRota[] = [];
-    const vistos = new Set<string>();
+    for (const el of elementos) {
+      const lat = el.lat ?? el.center?.lat;
+      const lng = el.lon ?? el.center?.lon;
+      if (typeof lat !== 'number' || typeof lng !== 'number') continue;
 
-    for (const el of elements) {
-      if (!el.lat || !el.lon) continue;
-      const nome =
-        el.tags?.name ||
-        el.tags?.brand ||
-        (categoria === 'combustivel' ? 'Posto de Combustível' : 'Café / Restaurante');
+      const distRota = distanciaMinimaARotaMetros(lat, lng, coordenadasRota);
+      if (distRota <= 1500) {
+        const nomeBase =
+          el.tags?.name ||
+          el.tags?.brand ||
+          (categoria === 'combustivel' ? 'Posto de Combustível' : 'Café / Paragem');
+        const subtitulo =
+          el.tags?.['addr:street'] ||
+          el.tags?.operator ||
+          `A ${distRota} m da rota`;
 
-      const chave = `${nome}-${el.lat.toFixed(3)}`;
-      if (vistos.has(chave)) continue;
-      vistos.add(chave);
-
-      let minDist = Infinity;
-      for (let i = 0; i < coordenadasRota.length; i += 4) {
-        const d = calcularDistanciaMetros(
-          el.lat,
-          el.lon,
-          coordenadasRota[i][0],
-          coordenadasRota[i][1]
-        );
-        if (d < minDist) minDist = d;
+        resultados.push({
+          id: `poi-${el.id}`,
+          nome: nomeBase,
+          subtitulo,
+          lat,
+          lng,
+          categoria,
+          distanciaRotaMetros: distRota,
+        });
       }
-
-      resultados.push({
-        nome,
-        subtitulo: `${el.tags?.['addr:street'] || 'Junto à rota'} (~${minDist} m do trajeto)`,
-        lat: el.lat,
-        lng: el.lon,
-        categoria,
-        distanciaAoTrajetoMetros: minDist,
-      });
     }
 
     return resultados
-      .sort((a, b) => a.distanciaAoTrajetoMetros - b.distanciaAoTrajetoMetros)
-      .slice(0, 6);
+      .sort((a, b) => a.distanciaRotaMetros - b.distanciaRotaMetros)
+      .slice(0, 8);
   } catch {
     return [];
   }

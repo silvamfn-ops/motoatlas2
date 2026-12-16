@@ -1,306 +1,250 @@
-import { calcularDistanciaMetros } from './pontosNegrosPT';
+import { distanciaMinimaARotaMetros } from './pontosNegrosPT';
 
 export interface RadarSINCRO {
   id: string;
   via: string;
   local: string;
-  tipo: 'fixo' | 'velocidade_media' | 'osm_dinamico' | 'pessoal';
+  tipo: 'instantaneo' | 'velocidade_media' | 'pessoal';
   limiteKmh: number;
   lat: number;
   lng: number;
   raioAlertaMetros: number;
 }
 
+/**
+ * Base de dados de radares fixos e de velocidade média SINCRO (ANSR / PSP / GNR)
+ * nos principais eixos rodoviários portugueses.
+ */
 export const RADARES_SINCRO_PT: RadarSINCRO[] = [
-  {
-    id: 'rad-ic19-cacem',
-    via: 'IC19',
-    local: 'Cacém / Rinchoa (Km 11.4)',
-    tipo: 'fixo',
-    limiteKmh: 80,
-    lat: 38.7745,
-    lng: -9.3185,
-    raioAlertaMetros: 550,
-  },
   {
     id: 'rad-ic19-queluz',
     via: 'IC19',
-    local: 'Queluz / Palácio (Km 6.2)',
-    tipo: 'fixo',
+    local: 'Queluz / Palácio (Sentido Sintra-Lisboa)',
+    tipo: 'instantaneo',
     limiteKmh: 80,
-    lat: 38.7542,
-    lng: -9.2545,
+    lat: 38.7595,
+    lng: -9.2591,
     raioAlertaMetros: 550,
   },
   {
-    id: 'rad-a5-oeiras',
+    id: 'rad-ic19-cacem',
+    via: 'IC19',
+    local: 'Cacém / Rio de Mouro (Km 12.4)',
+    tipo: 'instantaneo',
+    limiteKmh: 80,
+    lat: 38.7732,
+    lng: -9.3145,
+    raioAlertaMetros: 550,
+  },
+  {
+    id: 'rad-a5-monsanto',
     via: 'A5',
-    local: 'Estádio Nacional / Oeiras',
-    tipo: 'fixo',
-    limiteKmh: 100,
-    lat: 38.7085,
-    lng: -9.2612,
+    local: 'Viaduto Duarte Pacheco / Monsanto',
+    tipo: 'instantaneo',
+    limiteKmh: 80,
+    lat: 38.7255,
+    lng: -9.1765,
     raioAlertaMetros: 600,
   },
   {
-    id: 'rad-en6-marginal-carcavelos',
-    via: 'EN6 (Marginal)',
-    local: 'Carcavelos / Parede',
-    tipo: 'fixo',
+    id: 'rad-a5-estadio',
+    via: 'A5',
+    local: 'Estádio Nacional / Linda-a-Velha (Km 6.8)',
+    tipo: 'instantaneo',
+    limiteKmh: 100,
+    lat: 38.7162,
+    lng: -9.2485,
+    raioAlertaMetros: 600,
+  },
+  {
+    id: 'rad-2abril-almada',
+    via: 'IP7 / Ponte 25 de Abril',
+    local: 'Acesso Norte / Tabuleiro',
+    tipo: 'instantaneo',
     limiteKmh: 70,
-    lat: 38.6824,
-    lng: -9.3352,
+    lat: 38.6985,
+    lng: -9.1782,
+    raioAlertaMetros: 650,
+  },
+  {
+    id: 'rad-vasco-gama',
+    via: 'A12 / Ponte Vasco da Gama',
+    local: 'Tabuleiro Central (Controlo Velocidade Média)',
+    tipo: 'velocidade_media',
+    limiteKmh: 120,
+    lat: 38.7615,
+    lng: -9.0412,
+    raioAlertaMetros: 800,
+  },
+  {
+    id: 'rad-2circular-aeroporto',
+    via: '2.ª Circular',
+    local: 'Aeroporto / Encarnação',
+    tipo: 'instantaneo',
+    limiteKmh: 80,
+    lat: 38.7685,
+    lng: -9.1245,
     raioAlertaMetros: 500,
   },
   {
-    id: 'rad-2circ-campo-grande',
+    id: 'rad-2circular-benfica',
     via: '2.ª Circular',
-    local: 'Campo Grande / Aeroporto',
-    tipo: 'fixo',
+    local: 'Estádio da Luz / Benfica',
+    tipo: 'instantaneo',
     limiteKmh: 80,
-    lat: 38.7618,
-    lng: -9.1525,
-    raioAlertaMetros: 550,
+    lat: 38.7538,
+    lng: -9.1872,
+    raioAlertaMetros: 500,
   },
   {
-    id: 'rad-ic17-cril-olival',
-    via: 'IC17 (CRIL)',
-    local: 'Olival Basto / Túnel do Grilo',
-    tipo: 'fixo',
-    limiteKmh: 80,
-    lat: 38.7924,
-    lng: -9.1642,
-    raioAlertaMetros: 550,
-  },
-  {
-    id: 'rad-a1-alverca',
+    id: 'rad-a1-sacavem',
     via: 'A1',
-    local: 'Alverca / Vila Franca (Velocidade Média)',
-    tipo: 'velocidade_media',
-    limiteKmh: 120,
-    lat: 38.8952,
-    lng: -9.0385,
-    raioAlertaMetros: 650,
+    local: 'Sacavém / Bobadela (Km 2.5)',
+    tipo: 'instantaneo',
+    limiteKmh: 100,
+    lat: 38.7985,
+    lng: -9.1025,
+    raioAlertaMetros: 600,
   },
   {
-    id: 'rad-ponte-vasco-gama',
-    via: 'A12 (Ponte Vasco da Gama)',
-    local: 'Tabuleiro Sul / Montijo (Velocidade Média)',
+    id: 'rad-a1-mealhada',
+    via: 'A1',
+    local: 'Mealhada / Anadia (Velocidade Média)',
     tipo: 'velocidade_media',
     limiteKmh: 120,
-    lat: 38.7421,
-    lng: -9.0412,
-    raioAlertaMetros: 650,
+    lat: 40.3845,
+    lng: -8.4512,
+    raioAlertaMetros: 800,
   },
   {
-    id: 'rad-a2-fogos-almada',
+    id: 'rad-a2-alcacer',
     via: 'A2',
-    local: 'Almada / Fogueteiro (Km 7.5)',
-    tipo: 'fixo',
-    limiteKmh: 100,
-    lat: 38.6345,
-    lng: -9.1582,
-    raioAlertaMetros: 600,
-  },
-  {
-    id: 'rad-en10-coina',
-    via: 'EN10',
-    local: 'Coina / Penalva (Velocidade Média)',
-    tipo: 'velocidade_media',
-    limiteKmh: 90,
-    lat: 38.5842,
-    lng: -9.0415,
-    raioAlertaMetros: 600,
-  },
-  {
-    id: 'rad-ic1-alcacer',
-    via: 'IC1',
-    local: 'Alcácer do Sal / Palma (Velocidade Média)',
-    tipo: 'velocidade_media',
-    limiteKmh: 90,
-    lat: 38.4312,
-    lng: -8.5645,
-    raioAlertaMetros: 650,
-  },
-  {
-    id: 'rad-ic1-canal-caveira',
-    via: 'IC1',
-    local: 'Canal Caveira / Grândola',
-    tipo: 'fixo',
-    limiteKmh: 90,
-    lat: 38.1045,
-    lng: -8.5321,
-    raioAlertaMetros: 600,
-  },
-  {
-    id: 'rad-en125-faro-olhao',
-    via: 'EN125',
-    local: 'Faro / Marim (Olhão)',
-    tipo: 'fixo',
-    limiteKmh: 70,
-    lat: 37.0345,
-    lng: -7.8612,
-    raioAlertaMetros: 550,
-  },
-  {
-    id: 'rad-en125-albufeira',
-    via: 'EN125',
-    local: 'Ferreiras / Albufeira',
-    tipo: 'fixo',
-    limiteKmh: 70,
-    lat: 37.1245,
-    lng: -8.2412,
-    raioAlertaMetros: 550,
-  },
-  {
-    id: 'rad-a22-loule',
-    via: 'A22 (Via do Infante)',
-    local: 'Loulé / Quarteira',
-    tipo: 'fixo',
+    local: 'Alcácer do Sal / Grândola (Km 82)',
+    tipo: 'instantaneo',
     limiteKmh: 120,
-    lat: 37.1185,
-    lng: -8.0412,
-    raioAlertaMetros: 650,
+    lat: 38.3412,
+    lng: -8.5245,
+    raioAlertaMetros: 750,
   },
   {
-    id: 'rad-a8-loures-malveira',
-    via: 'A8',
-    local: 'Loures / Túnel de Montachique',
-    tipo: 'fixo',
-    limiteKmh: 100,
-    lat: 38.8645,
-    lng: -9.1842,
-    raioAlertaMetros: 600,
-  },
-  {
-    id: 'rad-ic2-benedita',
-    via: 'IC2',
-    local: 'Benedita / Turquel',
-    tipo: 'fixo',
+    id: 'rad-n120-sines',
+    via: 'EN120',
+    local: 'São Torpes / Porto Covo (Acesso Milfontes)',
+    tipo: 'instantaneo',
     limiteKmh: 70,
-    lat: 39.4312,
-    lng: -8.9745,
+    lat: 37.8825,
+    lng: -8.7892,
     raioAlertaMetros: 550,
   },
   {
-    id: 'rad-a1-coimbra-sul',
-    via: 'A1',
-    local: 'Condeixa / Coimbra Sul (Km 188)',
-    tipo: 'fixo',
-    limiteKmh: 120,
-    lat: 40.1345,
-    lng: -8.4812,
-    raioAlertaMetros: 650,
-  },
-  {
-    id: 'rad-ip3-penacova',
-    via: 'IP3',
-    local: 'Penacova / Barragem da Aguieira',
-    tipo: 'fixo',
-    limiteKmh: 80,
-    lat: 40.3112,
-    lng: -8.2145,
-    raioAlertaMetros: 600,
-  },
-  {
-    id: 'rad-vci-porto-freixo',
-    via: 'VCI (A20)',
-    local: 'Ponte do Freixo / Antas',
-    tipo: 'fixo',
-    limiteKmh: 80,
-    lat: 41.1512,
-    lng: -8.5812,
+    id: 'rad-en125-faro',
+    via: 'EN125',
+    local: 'Patã / Boliqueime',
+    tipo: 'instantaneo',
+    limiteKmh: 70,
+    lat: 37.1292,
+    lng: -8.1485,
     raioAlertaMetros: 550,
   },
   {
-    id: 'rad-a28-matosinhos',
-    via: 'A28',
-    local: 'Leça da Palmeira / Perafita',
-    tipo: 'fixo',
+    id: 'rad-vci-porto',
+    via: 'VCI / A20',
+    local: 'Antas / Estádio do Dragão',
+    tipo: 'instantaneo',
+    limiteKmh: 80,
+    lat: 41.1625,
+    lng: -8.5865,
+    raioAlertaMetros: 550,
+  },
+  {
+    id: 'rad-a29-espinho',
+    via: 'A29',
+    local: 'Espinho / Esmoriz (Velocidade Média)',
+    tipo: 'velocidade_media',
     limiteKmh: 100,
-    lat: 41.2145,
-    lng: -8.7012,
-    raioAlertaMetros: 600,
+    lat: 40.9852,
+    lng: -8.6285,
+    raioAlertaMetros: 750,
   },
 ];
 
-// Pesquisa dinâmica de radares OSM (Portugal, Espanha e Europa) na bounding box da rota
+export function detetarRadaresNaRota(
+  coordenadasRota: [number, number][],
+  listaRadares: RadarSINCRO[] = RADARES_SINCRO_PT,
+  raioToleranciaMetros = 350
+): RadarSINCRO[] {
+  if (!coordenadasRota || coordenadasRota.length === 0) return [];
+  const encontrados = new Map<string, RadarSINCRO>();
+
+  for (const rad of listaRadares) {
+    if (distanciaMinimaARotaMetros(rad.lat, rad.lng, coordenadasRota) <= raioToleranciaMetros) {
+      encontrados.set(rad.id, rad);
+    }
+  }
+
+  return Array.from(encontrados.values());
+}
+
+/**
+ * Consulta dinâmica OpenStreetMap (Overpass) de radares fixos mapeados ao longo da rota
+ * (funciona tanto em Portugal como em Espanha, útil para viagens pela Península Ibérica).
+ */
 export async function procurarRadaresOSMNaRota(
-  coordenadasRota: Array<[number, number]>
+  coordenadasRota: [number, number][]
 ): Promise<RadarSINCRO[]> {
   if (!coordenadasRota || coordenadasRota.length < 2) return [];
 
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLng = Infinity;
-  let maxLng = -Infinity;
-
-  for (let i = 0; i < coordenadasRota.length; i += 3) {
-    const [lat, lng] = coordenadasRota[i];
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
-    if (lng < minLng) minLng = lng;
-    if (lng > maxLng) maxLng = lng;
-  }
-
-  // Margem de ~5 km
-  const pad = 0.045;
-  const bbox = `${(minLat - pad).toFixed(4)},${(minLng - pad).toFixed(4)},${(
-    maxLat + pad
-  ).toFixed(4)},${(maxLng + pad).toFixed(4)}`;
-
-  const query = `[out:json][timeout:8];node["highway"="speed_camera"](${bbox});out body 120;`;
-
   try {
+    let minLat = 90,
+      maxLat = -90,
+      minLng = 180,
+      maxLng = -180;
+    for (const [lat, lng] of coordenadasRota) {
+      if (lat < minLat) minLat = lat;
+      if (lat > maxLat) maxLat = lat;
+      if (lng < minLng) minLng = lng;
+      if (lng > maxLng) maxLng = lng;
+    }
+
+    // Evitar consultas excessivas se o bounding box for continental
+    if (maxLat - minLat > 4.5 || maxLng - minLng > 4.5) return [];
+
+    const pad = 0.03;
+    const bbox = `${(minLat - pad).toFixed(4)},${(minLng - pad).toFixed(4)},${(
+      maxLat + pad
+    ).toFixed(4)},${(maxLng + pad).toFixed(4)}`;
+
+    const query = `[out:json][timeout:6];node["highway"="speed_camera"](${bbox});out body 60;`;
     const res = await fetch('https://overpass-api.de/api/interpreter', {
       method: 'POST',
       body: query,
     });
     if (!res.ok) return [];
     const data = await res.json();
-    const elements = data.elements || [];
 
-    const dynamicRadares: RadarSINCRO[] = [];
-    for (const el of elements) {
-      if (!el.lat || !el.lon) continue;
+    const radaresOsm: RadarSINCRO[] = [];
+    for (const el of data.elements || []) {
+      if (typeof el.lat !== 'number' || typeof el.lon !== 'number') continue;
+      if (distanciaMinimaARotaMetros(el.lat, el.lon, coordenadasRota) > 180) continue;
+
       const maxspeedRaw = el.tags?.maxspeed || '';
-      const parsedSpeed = parseInt(String(maxspeedRaw).replace(/\D/g, ''), 10);
-      const limiteKmh = !Number.isNaN(parsedSpeed) && parsedSpeed > 20 ? parsedSpeed : 90;
-      const via = el.tags?.ref || el.tags?.name || 'Radar PT/ES';
-      const local = el.tags?.description || el.tags?.['addr:city'] || 'Radar OSM Verificado';
+      const limite = parseInt(String(maxspeedRaw).replace(/\D/g, ''), 10) || 80;
+      const via = el.tags?.ref || el.tags?.name || 'Radar OSM';
 
-      dynamicRadares.push({
+      radaresOsm.push({
         id: `osm-rad-${el.id}`,
         via,
-        local,
-        tipo: 'osm_dinamico',
-        limiteKmh,
+        local: el.tags?.description || 'Radar Mapeado (PT/ES)',
+        tipo: 'instantaneo',
+        limiteKmh: limite,
         lat: el.lat,
         lng: el.lon,
         raioAlertaMetros: 550,
       });
     }
-    return dynamicRadares;
+
+    return radaresOsm;
   } catch {
     return [];
   }
-}
-
-export function detetarRadaresNaRota(
-  coordenadasRota: Array<[number, number]>,
-  listaCompleta: RadarSINCRO[] = RADARES_SINCRO_PT
-): RadarSINCRO[] {
-  if (!coordenadasRota || coordenadasRota.length === 0) return [];
-  const encontrados: RadarSINCRO[] = [];
-
-  for (const rad of listaCompleta) {
-    for (let i = 0; i < coordenadasRota.length; i += 3) {
-      const [lat, lng] = coordenadasRota[i];
-      if (calcularDistanciaMetros(lat, lng, rad.lat, rad.lng) <= 230) {
-        encontrados.push(rad);
-        break;
-      }
-    }
-  }
-  return encontrados;
 }

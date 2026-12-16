@@ -2,293 +2,161 @@ export interface PontoNegroANSR {
   id: string;
   via: string;
   zona: string;
-  concelho: string;
+  distrito: string;
   lat: number;
   lng: number;
   raioAlertaMetros: number;
+  severidade: 'critica' | 'elevada';
   riscoMotociclistas: string;
 }
 
+/**
+ * Base de dados de referência de Pontos Negros e Zonas de Acumulação de Acidentes (ZAA)
+ * com especial sinistralidade em veículos de duas rodas (ANSR / IP / Brisa).
+ */
 export const PONTOS_NEGROS_ANSR: PontoNegroANSR[] = [
   {
-    id: 'zaag-ic19-rinchoa',
+    id: 'pn-ic19-cacem',
     via: 'IC19',
-    zona: 'Nó de Rinchoa / Rio de Mouro (Km 11–13)',
-    concelho: 'Sintra',
-    lat: 38.7782,
-    lng: -9.3315,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Entrecruzamento intenso e travagens bruscas',
-  },
-  {
-    id: 'zaag-ic19-queluz',
-    via: 'IC19',
-    zona: 'Curva de Queluz / Palácio (Km 6–8)',
-    concelho: 'Sintra',
-    lat: 38.7556,
-    lng: -9.2572,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Curva rápida com piso polido e tráfego denso',
-  },
-  {
-    id: 'zaag-en249-mem-martins',
-    via: 'EN249',
-    zona: 'Reta de Mem Martins / Algueirão',
-    concelho: 'Sintra',
-    lat: 38.7955,
-    lng: -9.3422,
-    raioAlertaMetros: 550,
-    riscoMotociclistas: 'Cruzamentos múltiplos e saídas sem visibilidade',
-  },
-  {
-    id: 'zaag-en9-sintra-malveira',
-    via: 'EN9',
-    zona: 'Troço Sintra – Malveira da Serra',
-    concelho: 'Sintra / Cascais',
-    lat: 38.7634,
-    lng: -9.4312,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Curvas cegas, humidade na serra e ciclistas',
-  },
-  {
-    id: 'zaag-en6-marginal-caxias',
-    via: 'EN6 (Marginal)',
-    zona: 'Curva de Caxias / Paço de Arcos',
-    concelho: 'Oeiras',
-    lat: 38.6989,
-    lng: -9.2778,
-    raioAlertaMetros: 550,
-    riscoMotociclistas: 'Piso escorregadio com maresia e mudanças de via',
-  },
-  {
-    id: 'zaag-2circular-benfica',
-    via: '2.ª Circular',
-    zona: 'Nó de Benfica / Estádio da Luz',
-    concelho: 'Lisboa',
-    lat: 38.7524,
-    lng: -9.1885,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Mudanças de faixa repentinas e juntas de dilatação',
-  },
-  {
-    id: 'zaag-ic17-cril-sacavem',
-    via: 'IC17 (CRIL)',
-    zona: 'Nó de Sacavém / Moscavide',
-    concelho: 'Loures',
-    lat: 38.7865,
-    lng: -9.1112,
+    zona: 'Cacém / Rinchoa (Km 11 - Km 14)',
+    distrito: 'Lisboa',
+    lat: 38.7715,
+    lng: -9.3082,
     raioAlertaMetros: 600,
-    riscoMotociclistas: 'Acesso complexo A1/Vasco da Gama e vento lateral',
+    severidade: 'critica',
+    riscoMotociclistas: 'Troca brusca de via, travagens repentinas e junta de dilatação em curva.',
   },
   {
-    id: 'zaag-en10-sacavem-alverca',
+    id: 'pn-ic19-queluz',
+    via: 'IC19',
+    zona: 'Queluz / Palácio (Km 7 - Km 9)',
+    distrito: 'Lisboa',
+    lat: 38.7582,
+    lng: -9.2615,
+    raioAlertaMetros: 550,
+    severidade: 'critica',
+    riscoMotociclistas: 'Curva contra-curva de baixa aderência com piso húmido e trânsito intenso.',
+  },
+  {
+    id: 'pn-a5-monsanto',
+    via: 'A5',
+    zona: 'Viaduto Duarte Pacheco / Monsanto (Km 2 - Km 4)',
+    distrito: 'Lisboa',
+    lat: 38.7248,
+    lng: -9.1795,
+    raioAlertaMetros: 600,
+    severidade: 'critica',
+    riscoMotociclistas: 'Vento lateral forte na saída de Monsanto e convergência rápida.',
+  },
+  {
+    id: 'pn-2abril-almada',
+    via: 'IP7 / Ponte 25 de Abril',
+    zona: 'Tabuleiro Metálico & Portagens Almada',
+    distrito: 'Setúbal / Lisboa',
+    lat: 38.6895,
+    lng: -9.1771,
+    raioAlertaMetros: 750,
+    severidade: 'critica',
+    riscoMotociclistas: 'Grelha metálica escorregadia e rajadas de vento transversais.',
+  },
+  {
+    id: 'pn-n247-cabo-roca',
+    via: 'EN247',
+    zona: 'Malveira da Serra / Cabo da Roca',
+    distrito: 'Lisboa',
+    lat: 38.7788,
+    lng: -9.4862,
+    raioAlertaMetros: 650,
+    severidade: 'elevada',
+    riscoMotociclistas: 'Curvas cegas, areia na berma e nevoeiro súbito.',
+  },
+  {
+    id: 'pn-n10-infantado',
     via: 'EN10',
-    zona: 'Troço Sacavém – Santa Iria / Póvoa',
-    concelho: 'Loures / Vila Franca de Xira',
-    lat: 38.8351,
-    lng: -9.0835,
+    zona: 'Reta do Infantado / Porto Alto',
+    distrito: 'Santarém',
+    lat: 38.9185,
+    lng: -8.8742,
     raioAlertaMetros: 650,
-    riscoMotociclistas: 'Cruzamentos urbanos e tráfego pesado',
+    severidade: 'critica',
+    riscoMotociclistas: 'Cruzamentos de nível e veículos agrícolas/pesados lentos.',
   },
   {
-    id: 'zaag-a2-fogos-almada',
-    via: 'A2',
-    zona: 'Portagens Ponte 25 de Abril / Nó Almada',
-    concelho: 'Almada',
-    lat: 38.6652,
-    lng: -9.1731,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Vento lateral forte e filas repentinas',
-  },
-  {
-    id: 'zaag-en378-sesimbra',
-    via: 'EN378',
-    zona: 'Troço Fernão Ferro – Santana',
-    concelho: 'Sesimbra',
-    lat: 38.5542,
-    lng: -9.1045,
+    id: 'pn-ic2-rio-maior',
+    via: 'IC2 / EN1',
+    zona: 'Asseiceira / Rio Maior',
+    distrito: 'Santarém',
+    lat: 39.3212,
+    lng: -8.9385,
     raioAlertaMetros: 600,
-    riscoMotociclistas: 'Cruzamentos de nível e areia na berma',
+    severidade: 'critica',
+    riscoMotociclistas: 'Ultrapassagens em zona de visibilidade reduzida e tráfego pesado.',
   },
   {
-    id: 'zaag-en10-arrabida-setubal',
-    via: 'EN10 / N379-1',
-    zona: 'Serra da Arrábida / Outão',
-    concelho: 'Setúbal',
-    lat: 38.4912,
-    lng: -8.9765,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Curvas fechadas sem visibilidade e gravilha',
-  },
-  {
-    id: 'zaag-ic1-alcacer',
-    via: 'IC1',
-    zona: 'Troço Palma – Alcácer do Sal',
-    concelho: 'Alcácer do Sal',
-    lat: 38.4112,
-    lng: -8.5521,
-    raioAlertaMetros: 750,
-    riscoMotociclistas: 'Ultrapassagens de risco e pesados',
-  },
-  {
-    id: 'zaag-ic1-grandola-mimosa',
-    via: 'IC1',
-    zona: 'Troço Grândola – Mimosa / Canal Caveira',
-    concelho: 'Grândola',
-    lat: 38.1325,
-    lng: -8.5418,
-    raioAlertaMetros: 750,
-    riscoMotociclistas: 'Curvas rápidas com piso ondulado e pesados',
-  },
-  {
-    id: 'zaag-n261-melides-santo-andre',
-    via: 'EN261',
-    zona: 'Troço Comporta – Melides – Santo André',
-    concelho: 'Grândola / Santiago do Cacém',
-    lat: 38.1468,
-    lng: -8.7654,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Areia no asfalto e acessos a praias',
-  },
-  {
-    id: 'zaag-ip8-sines-santiago',
-    via: 'IP8 / A26',
-    zona: 'Nó de Santiago do Cacém / Sines',
-    concelho: 'Santiago do Cacém',
-    lat: 38.0154,
-    lng: -8.7245,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Tráfego industrial pesado e rotundas rápidas',
-  },
-  {
-    id: 'zaag-n120-cercal-milfontes',
-    via: 'EN120 / EN390',
-    zona: 'Cruzamento Cercal – Vila Nova de Milfontes',
-    concelho: 'Odemira',
-    lat: 37.7685,
-    lng: -8.7421,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Curvas encadeadas e cruzamentos rurais',
-  },
-  {
-    id: 'zaag-n120-odemira-aljezur',
-    via: 'EN120',
-    zona: 'Curvas de São Teotónio / Odeceixe',
-    concelho: 'Odemira / Aljezur',
-    lat: 37.4821,
-    lng: -8.7612,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Curvas cegas em serra e humidade matinal',
-  },
-  {
-    id: 'zaag-en125-albufeira-boliqueime',
+    id: 'pn-en125-boliqueime',
     via: 'EN125',
-    zona: 'Troço Guia – Albufeira – Boliqueime',
-    concelho: 'Albufeira',
-    lat: 37.1145,
-    lng: -8.2156,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Cruzamentos frequentes e inversões de marcha',
+    zona: 'Boliqueime / Quarteira',
+    distrito: 'Faro',
+    lat: 37.1315,
+    lng: -8.1562,
+    raioAlertaMetros: 600,
+    severidade: 'critica',
+    riscoMotociclistas: 'Acessos laterais sem visibilidade e asfalto polido.',
   },
   {
-    id: 'zaag-en125-portimao-lagoa',
-    via: 'EN125',
-    zona: 'Troço Lagoa – Ponte do Arade / Portimão',
-    concelho: 'Lagoa / Portimão',
-    lat: 37.1392,
-    lng: -8.5012,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Tráfego intenso e travagens bruscas',
+    id: 'pn-vci-freixo',
+    via: 'VCI / A20',
+    zona: 'Nó do Freixo / Ponte do Freixo',
+    distrito: 'Porto',
+    lat: 41.1432,
+    lng: -8.5785,
+    raioAlertaMetros: 600,
+    severidade: 'critica',
+    riscoMotociclistas: 'Entrecruzamento intenso de faixas e piso escorregadio à chuva.',
   },
   {
-    id: 'zaag-en2-serra-caldeirao',
-    via: 'EN2',
-    zona: 'Serra do Caldeirão (Barranco do Velho)',
-    concelho: 'Loulé',
-    lat: 37.2398,
-    lng: -7.9345,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Curvas muito fechadas e mudança de aderência',
-  },
-  {
-    id: 'zaag-ic2-rio-maior-alcobaça',
-    via: 'IC2 / EN1',
-    zona: 'Troço Rio Maior – Benedita – Alcobaça',
-    concelho: 'Rio Maior / Alcobaça',
-    lat: 39.4235,
-    lng: -8.9612,
-    raioAlertaMetros: 750,
-    riscoMotociclistas: 'Cruza zonas urbanas com tráfego pesado',
-  },
-  {
-    id: 'zaag-ic2-pombal-condeixa',
-    via: 'IC2 / EN1',
-    zona: 'Troço Pombal – Redinha – Condeixa',
-    concelho: 'Pombal / Condeixa-a-Nova',
-    lat: 40.0254,
-    lng: -8.5612,
-    raioAlertaMetros: 750,
-    riscoMotociclistas: 'Elevada sinistralidade frontal e cruzamentos',
-  },
-  {
-    id: 'zaag-en109-figueira-aveiro',
-    via: 'EN109',
-    zona: 'Troço Figueira da Foz – Mira – Vagos',
-    concelho: 'Mira / Vagos',
-    lat: 40.4215,
-    lng: -8.7412,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Retas longas com cruzamentos sem visibilidade',
-  },
-  {
-    id: 'zaag-ip3-penacova-santa-comba',
-    via: 'IP3',
-    zona: 'Troço Penacova – Raiva – Santa Comba Dão',
-    concelho: 'Penacova',
-    lat: 40.2812,
-    lng: -8.2456,
-    raioAlertaMetros: 750,
-    riscoMotociclistas: 'Curvas sinuosas junto ao Mondego e piso húmido',
-  },
-  {
-    id: 'zaag-en339-serra-estrela',
-    via: 'EN339',
-    zona: 'Subida Covilhã – Penhas da Saúde / Torre',
-    concelho: 'Covilhã',
-    lat: 40.3052,
-    lng: -7.5612,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Gelo/humidade, vento forte e curvas em gancho',
-  },
-  {
-    id: 'zaag-vci-porto-francos',
-    via: 'VCI (A20)',
-    zona: 'Nó de Francos / Ponte da Arrábida',
-    concelho: 'Porto',
-    lat: 41.1585,
-    lng: -8.6412,
-    raioAlertaMetros: 650,
-    riscoMotociclistas: 'Entrecruzamento crítico e pavimento escorregadio',
-  },
-  {
-    id: 'zaag-en14-maia-famalicao',
-    via: 'EN14',
-    zona: 'Troço Maia – Trofa – Vila Nova de Famalicão',
-    concelho: 'Trofa / Famalicão',
-    lat: 41.3345,
-    lng: -8.5612,
-    raioAlertaMetros: 700,
-    riscoMotociclistas: 'Tráfego urbano intenso e rotundas sucessivas',
-  },
-  {
-    id: 'zaag-en222-regua-pinhao',
+    id: 'pn-n222-douro',
     via: 'EN222',
-    zona: 'Troço Peso da Régua – Pinhão (Douro)',
-    concelho: 'Peso da Régua / Alijó',
-    lat: 41.1685,
-    lng: -7.6512,
+    zona: 'Peso da Régua / Pinhão',
+    distrito: 'Vila Real',
+    lat: 41.1618,
+    lng: -7.6542,
+    raioAlertaMetros: 650,
+    severidade: 'elevada',
+    riscoMotociclistas: 'Curvas muito fechadas sem escapatória e gravilha nas bermas.',
+  },
+  {
+    id: 'pn-n17-serra-estrela',
+    via: 'EN17 / EN339',
+    zona: 'Sabugueiro / Torre (Serra da Estrela)',
+    distrito: 'Guarda',
+    lat: 40.3512,
+    lng: -7.6321,
     raioAlertaMetros: 700,
-    riscoMotociclistas: 'Curvas fechadas sem rails inferiores e gravilha',
+    severidade: 'elevada',
+    riscoMotociclistas: 'Gelo negro na sombra, temperatura baixa e animais na via.',
+  },
+  {
+    id: 'pn-a1-carregado',
+    via: 'A1',
+    zona: 'Nó do Carregado / Vila Franca (Km 28 - Km 33)',
+    distrito: 'Lisboa',
+    lat: 39.0155,
+    lng: -8.9682,
+    raioAlertaMetros: 650,
+    severidade: 'elevada',
+    riscoMotociclistas: 'Vento cruzado na lezíria e filas súbitas de pesados.',
+  },
+  {
+    id: 'pn-n120-sines-milfontes',
+    via: 'EN120 / CM1072',
+    zona: 'Sines / Porto Covo / Vila Nova de Milfontes',
+    distrito: 'Setúbal / Beja',
+    lat: 37.8245,
+    lng: -8.7685,
+    raioAlertaMetros: 650,
+    severidade: 'elevada',
+    riscoMotociclistas: 'Vento marítimo lateral, areia soprada na faixa e cruzamentos rurais.',
   },
 ];
 
@@ -298,105 +166,135 @@ export function calcularDistanciaMetros(
   lat2: number,
   lng2: number
 ): number {
-  const R = 6371000;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const R = 6371e3;
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return Math.round(R * c);
 }
 
+/**
+ * Calcula a direção geográfica (bearing 0°..359°) entre dois pontos GPS.
+ */
 export function calcularBearingGraus(
   lat1: number,
   lng1: number,
   lat2: number,
   lng2: number
 ): number {
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const toDeg = (r: number) => (r * 180) / Math.PI;
-  const dLng = toRad(lng2 - lng1);
-  const y = Math.sin(dLng) * Math.cos(toRad(lat2));
+  const toRad = (v: number) => (v * Math.PI) / 180;
+  const toDeg = (v: number) => (v * 180) / Math.PI;
+  const y = Math.sin(toRad(lng2 - lng1)) * Math.cos(toRad(lat2));
   const x =
     Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
-    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(dLng);
-  return (Math.round(toDeg(Math.atan2(y, x))) + 360) % 360;
+    Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lng2 - lng1));
+  return Math.round((toDeg(Math.atan2(y, x)) + 360) % 360);
 }
 
+/**
+ * Calcula a distância perpendicular (em metros) de um ponto GPS ao segmento de reta [A, B],
+ * evitando falsos alertas de "fora de rota" em retas longas de autoestrada ou estradas nacionais.
+ */
+function distanciaPontoASegmentoMetros(
+  pLat: number,
+  pLng: number,
+  aLat: number,
+  aLng: number,
+  bLat: number,
+  bLng: number
+): number {
+  const cosLat = Math.cos((pLat * Math.PI) / 180);
+  const ax = aLng * cosLat;
+  const ay = aLat;
+  const bx = bLng * cosLat;
+  const by = bLat;
+  const px = pLng * cosLat;
+  const py = pLat;
+
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+
+  if (lenSq === 0) {
+    return calcularDistanciaMetros(pLat, pLng, aLat, aLng);
+  }
+
+  let t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+
+  const projLat = aLat + t * (bLat - aLat);
+  const projLng = aLng + t * (bLng - aLng);
+
+  return calcularDistanciaMetros(pLat, pLng, projLat, projLng);
+}
+
+/**
+ * Calcula a menor distância (em metros) entre um ponto e a polilinha completa da rota
+ * e devolve também o rumo (bearing) do segmento mais próximo da rota.
+ */
 export function analisarProximidadeRota(
   lat: number,
   lng: number,
-  coordenadasRota: Array<[number, number]>
+  coordenadasRota: [number, number][]
 ): { distanciaMetros: number; rumoSegmentoGraus: number } {
-  if (!coordenadasRota || coordenadasRota.length === 0) {
-    return { distanciaMetros: 0, rumoSegmentoGraus: 0 };
+  if (coordenadasRota.length === 0) {
+    return { distanciaMetros: Infinity, rumoSegmentoGraus: 0 };
   }
   if (coordenadasRota.length === 1) {
     return {
-      distanciaMetros: calcularDistanciaMetros(lat, lng, coordenadasRota[0][0], coordenadasRota[0][1]),
+      distanciaMetros: calcularDistanciaMetros(
+        lat,
+        lng,
+        coordenadasRota[0][0],
+        coordenadasRota[0][1]
+      ),
       rumoSegmentoGraus: 0,
     };
   }
 
   let minDist = Infinity;
-  let bestBearing = 0;
-  const cosLat = Math.cos((lat * Math.PI) / 180);
+  let rumoMaisProximo = 0;
 
   for (let i = 0; i < coordenadasRota.length - 1; i++) {
-    const [lat1, lng1] = coordenadasRota[i];
-    const [lat2, lng2] = coordenadasRota[i + 1];
-
-    const ax = (lng1 - lng) * cosLat;
-    const ay = lat1 - lat;
-    const bx = (lng2 - lng) * cosLat;
-    const by = lat2 - lat;
-    const dx = bx - ax;
-    const dy = by - ay;
-    const lenSq = dx * dx + dy * dy;
-
-    let t = 0;
-    if (lenSq > 0) {
-      t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lenSq));
-    }
-    const projLat = lat1 + t * (lat2 - lat1);
-    const projLng = lng1 + t * (lng2 - lng1);
-
-    const d = calcularDistanciaMetros(lat, lng, projLat, projLng);
+    const a = coordenadasRota[i];
+    const b = coordenadasRota[i + 1];
+    const d = distanciaPontoASegmentoMetros(lat, lng, a[0], a[1], b[0], b[1]);
     if (d < minDist) {
       minDist = d;
-      bestBearing = calcularBearingGraus(lat1, lng1, lat2, lng2);
+      rumoMaisProximo = calcularBearingGraus(a[0], a[1], b[0], b[1]);
     }
   }
 
-  return { distanciaMetros: minDist, rumoSegmentoGraus: bestBearing };
+  return { distanciaMetros: minDist, rumoSegmentoGraus: rumoMaisProximo };
 }
 
+/**
+ * Calcula a menor distância (em metros) entre um ponto e a polilinha completa da rota.
+ */
 export function distanciaMinimaARotaMetros(
   lat: number,
   lng: number,
-  coordenadasRota: Array<[number, number]>
+  coordenadasRota: [number, number][]
 ): number {
   return analisarProximidadeRota(lat, lng, coordenadasRota).distanciaMetros;
 }
 
 export function detetarPontosNegrosNaRota(
-  coordenadasRota: Array<[number, number]>
+  coordenadasRota: [number, number][],
+  raioToleranciaMetros = 400
 ): PontoNegroANSR[] {
   if (!coordenadasRota || coordenadasRota.length === 0) return [];
-  const encontrados: PontoNegroANSR[] = [];
+  const encontrados = new Map<string, PontoNegroANSR>();
 
   for (const pn of PONTOS_NEGROS_ANSR) {
-    for (let i = 0; i < coordenadasRota.length; i += 3) {
-      const [lat, lng] = coordenadasRota[i];
-      if (calcularDistanciaMetros(lat, lng, pn.lat, pn.lng) <= 250) {
-        encontrados.push(pn);
-        break;
-      }
+    if (distanciaMinimaARotaMetros(pn.lat, pn.lng, coordenadasRota) <= raioToleranciaMetros) {
+      encontrados.set(pn.id, pn);
     }
   }
-  return encontrados;
+
+  return Array.from(encontrados.values());
 }
