@@ -1,7 +1,14 @@
 import {
   autenticarGoogleDrive,
   arquivarGpxNoDrive,
+  descarregarConteudoGpxDrive,
+  obterOuCriarPastaDrive,
 } from './googleDriveGpxService';
+import {
+  carregarPerfilHabitos,
+  guardarPerfilHabitos,
+  PerfilHabitosConducao,
+} from './habitLearningService';
 import { gerarConteudoGPX, ViagemGravada } from './telemetryService';
 
 const STORAGE_KEYS = {
@@ -12,6 +19,8 @@ const STORAGE_KEYS = {
   PENDING_QUEUE: 'motoatlas_gdrive_pending_gpx',
   AUTO_SYNC_ENABLED: 'motoatlas_gdrive_auto_sync',
 };
+
+const HABITOS_DRIVE_FILENAME = 'motoatlas_habitos_eta.json';
 
 export interface PendingGpxUpload {
   tripId?: string;
@@ -40,7 +49,7 @@ export function gerarNomeFicheiroGpxDrive(viagem: ViagemGravada): string {
   const tituloLimpo = viagem.nome
     .replace(/\[.*?\]/g, '')
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
     .slice(0, 36);
@@ -88,6 +97,7 @@ export async function ligarContaGoogleDriveSolo(clientId: string): Promise<void>
   const token = await autenticarGoogleDrive(cleanId, true);
   localStorage.setItem(STORAGE_KEYS.TOKEN, token);
   localStorage.setItem(STORAGE_KEYS.TOKEN_EXPIRY, String(Date.now() + 3600 * 1000));
+  await sincronizarHabitosComDrive(token);
   await sincronizarPendentesDrive();
 }
 
@@ -115,6 +125,94 @@ async function obterTokenValido(): Promise<string> {
   return novoToken;
 }
 
+/**
+ * Sincroniza o ficheiro JSON de aprendizagem local de ETA/Hábitos com a pasta do Google Drive
+ * (faz backup se o local for mais recente, ou restaura se o Drive tiver mais viagens).
+ */
+export async function sincronizarHabitosComDrive(tokenOverride?: string): Promise<void> {
+  try {
+    if (!navigator.onLine) return;
+    const config = obterConfiguracaoDriveSolo();
+    if (!config.clientId) return;
+
+    const token = tokenOverride || (await obterTokenValido());
+    const folderId = await obterOuCriarPastaDrive(token, config.folderName);
+
+    const q = encodeURIComponent(
+      `name='${HABITOS_DRIVE_FILENAME}' and '${folderId}' in parents and trashed=false`
+    );
+    const searchRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&pageSize=2`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!searchRes.ok) return;
+
+    const searchData = await searchRes.json();
+    const existingFile = Array.isArray(searchData.files) ? searchData.files[0] : null;
+    const perfilLocal = carregarPerfilHabitos();
+
+    if (existingFile?.id) {
+      try {
+        const conteudoRemoto = await descarregarConteudoGpxDrive(token, existingFile.id);
+        const perfilRemoto = JSON.parse(conteudoRemoto) as PerfilHabitosConducao;
+        if (
+          perfilRemoto &&
+          typeof perfilRemoto.totalViagensAnalisadas === 'number' &&
+          perfilRemoto.totalViagensAnalisadas > perfilLocal.totalViagensAnalisadas
+        ) {
+          guardarPerfilHabitos(perfilRemoto);
+          return;
+        }
+      } catch {}
+    }
+
+    if (perfilLocal.totalViagensAnalisadas === 0 && !existingFile) return;
+
+    const jsonBody = JSON.stringify(perfilLocal, null, 2);
+    if (existingFile?.id) {
+      await fetch(
+        `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+          existingFile.id
+        )}?uploadType=media`,
+        {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: jsonBody,
+        }
+      );
+    } else {
+      const boundary = '-------motoatlas_habitos_boundary_4412';
+      const metadata = {
+        name: HABITOS_DRIVE_FILENAME,
+        parents: [folderId],
+        mimeType: 'application/json',
+      };
+      const multipart =
+        `--${boundary}\r\n` +
+        `Content-Type: application/json; charset=UTF-8\r\n\r\n` +
+        `${JSON.stringify(metadata)}\r\n` +
+        `--${boundary}\r\n` +
+        `Content-Type: application/json\r\n\r\n` +
+        `${jsonBody}\r\n` +
+        `--${boundary}--`;
+
+      await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body: multipart,
+      });
+    }
+  } catch {
+    // Nunca bloqueia o fluxo offline local
+  }
+}
+
 export async function exportarViagemAutomaticoParaDrive(
   viagem: ViagemGravada
 ): Promise<{ status: EstadoSyncDriveViagem; fileName?: string; erro?: string }> {
@@ -133,6 +231,7 @@ export async function exportarViagemAutomaticoParaDrive(
 
     const token = await obterTokenValido();
     await arquivarGpxNoDrive(token, config.folderName, fileName, gpxXmlContent);
+    void sincronizarHabitosComDrive(token);
 
     return { status: 'enviado', fileName };
   } catch (err: any) {
@@ -180,6 +279,9 @@ export async function sincronizarPendentesDrive(): Promise<number> {
       } catch {
         restantes.push(item);
       }
+    }
+    if (enviados > 0) {
+      void sincronizarHabitosComDrive(token);
     }
   } catch {
     return 0;
