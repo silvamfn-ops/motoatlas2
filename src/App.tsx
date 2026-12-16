@@ -47,6 +47,9 @@ import {
   User,
   ChevronDown,
   Map as MapIcon,
+  Cloud,
+  CloudOff,
+  CheckCircle2,
 } from 'lucide-react';
 import maplibregl from 'maplibre-gl';
 import { FreeRideView } from './components/FreeRideView';
@@ -119,6 +122,15 @@ import {
   resumirTelemetria,
   ViagemGravada,
 } from './services/telemetryService';
+import {
+  desligarContaGoogleDriveSolo,
+  EstadoSyncDriveViagem,
+  exportarViagemAutomaticoParaDrive,
+  guardarConfiguracaoDriveSolo,
+  ligarContaGoogleDriveSolo,
+  obterConfiguracaoDriveSolo,
+  sincronizarPendentesDrive,
+} from './services/soloDriveAutoSync';
 export type { PontoTelemetria, ViagemGravada };
 import {
   avaliarTrafegoInstantaneo,
@@ -293,7 +305,15 @@ export default function App() {
     viagem: ViagemGravada;
     encerrarDepois: boolean;
     destinoViagem?: LocalPonto | null;
+    driveSyncStatus?: EstadoSyncDriveViagem | 'a_enviar';
+    driveFileName?: string;
   } | null>(null);
+  const [driveConfig, setDriveConfig] = useState(() => obterConfiguracaoDriveSolo());
+  const [driveClientIdInput, setDriveClientIdInput] = useState(() => obterConfiguracaoDriveSolo().clientId);
+  const [driveFolderInput, setDriveFolderInput] = useState(() => obterConfiguracaoDriveSolo().folderName);
+  const [driveAutoSyncInput, setDriveAutoSyncInput] = useState(() => obterConfiguracaoDriveSolo().autoSyncEnabled);
+  const [driveLigando, setDriveLigando] = useState(false);
+  const [driveFeedback, setDriveFeedback] = useState<string | null>(null);
   const [nomeFavoritoChegada, setNomeFavoritoChegada] = useState<string>('');
   const [editandoFavoritoChegada, setEditandoFavoritoChegada] = useState<boolean>(false);
   const [manobraFocadaMapa, setManobraFocadaMapa] = useState<{
@@ -1373,10 +1393,34 @@ export default function App() {
       const viaResumo = rotaSelecionada?.resumo || infoViaLivre?.nomeVia;
       const novoPerfil = registarViagemNosHabitos(viagem, viaResumo);
       setPerfilHabitos(novoPerfil);
+
+      const cfgAtual = obterConfiguracaoDriveSolo();
+      const vaiSincronizar = cfgAtual.autoSyncEnabled && Boolean(cfgAtual.clientId);
+
       if (mostrarResumo) {
         setNomeFavoritoChegada(destino?.nome || '');
         setEditandoFavoritoChegada(false);
-        setResumoPosViagem({ viagem, encerrarDepois, destinoViagem: destino });
+        setResumoPosViagem({
+          viagem,
+          encerrarDepois,
+          destinoViagem: destino,
+          driveSyncStatus: vaiSincronizar ? 'a_enviar' : 'desativado',
+        });
+      }
+
+      if (vaiSincronizar) {
+        exportarViagemAutomaticoParaDrive(viagem).then((resSync) => {
+          setDriveConfig(obterConfiguracaoDriveSolo());
+          setResumoPosViagem((prev) =>
+            prev && prev.viagem.id === viagem.id
+              ? {
+                  ...prev,
+                  driveSyncStatus: resSync.status,
+                  driveFileName: resSync.fileName,
+                }
+              : prev
+          );
+        });
       }
     }
     pontosGravacaoRef.current = [];
@@ -2065,7 +2109,7 @@ export default function App() {
   // MODAL DE RESUMO PÓS-VIAGEM (DISTÂNCIA, TEMPO, VELOCIDADE, ALTITUDE & GPX)
   // ============================================================================
   if (resumoPosViagem) {
-    const { viagem, encerrarDepois, destinoViagem } = resumoPosViagem;
+    const { viagem, encerrarDepois, destinoViagem, driveSyncStatus, driveFileName } = resumoPosViagem;
     const horas = Math.floor(viagem.duracaoMin / 60);
     const mins = viagem.duracaoMin % 60;
     const duracaoFormatada = horas > 0 ? `${horas}h ${mins}m` : `${mins} min`;
@@ -2165,7 +2209,33 @@ export default function App() {
                   </span>
                 )}
               </span>
-              <span className="text-emerald-400 font-bold shrink-0">✓ Diário</span>
+              <div className="flex items-center gap-2 shrink-0">
+                {driveSyncStatus === 'a_enviar' && (
+                  <span className="text-sky-300 font-bold flex items-center gap-1">
+                    <RefreshCw className="w-3 h-3 animate-spin" />
+                    <span>Drive...</span>
+                  </span>
+                )}
+                {driveSyncStatus === 'enviado' && (
+                  <span
+                    title={driveFileName ? `Guardado em ${driveConfig.folderName}/${driveFileName}` : 'Sincronizado com Google Drive'}
+                    className="text-sky-300 font-bold flex items-center gap-1"
+                  >
+                    <Cloud className="w-3.5 h-3.5" />
+                    <span>Drive ✓</span>
+                  </span>
+                )}
+                {driveSyncStatus === 'pendente' && (
+                  <span
+                    title="Sem rede: ficará na fila e será enviado ao Google Drive assim que houver internet"
+                    className="text-amber-300 font-bold flex items-center gap-1"
+                  >
+                    <CloudOff className="w-3.5 h-3.5" />
+                    <span>Fila Drive</span>
+                  </span>
+                )}
+                <span className="text-emerald-400 font-bold">✓ Diário</span>
+              </div>
             </div>
 
             {destinoViagem && (
@@ -3488,6 +3558,141 @@ export default function App() {
                       className="w-full rounded-xl px-3 py-2 text-sm"
                     />
                   </div>
+                </div>
+
+                {/* Sincronização Automática GPX para Google Drive (MotoAtlas Replay) */}
+                <div className="bg-sky-950/30 border border-sky-500/40 rounded-xl p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold uppercase text-sky-300 flex items-center gap-1.5">
+                      <Cloud className="w-4 h-4 shrink-0" />
+                      <span>Google Drive Sync • Telemetria GPX</span>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                        driveConfig.isConnected
+                          ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-300'
+                          : 'bg-slate-800 border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      {driveConfig.isConnected ? 'Ligado' : 'Desligado'}
+                    </span>
+                  </div>
+
+                  <p className="text-[11px] text-slate-300 leading-snug">
+                    Exporta automaticamente cada passeio concluído em <strong className="text-sky-300">.GPX</strong> para a tua pasta do Google Drive (com fila offline se estiveres sem rede), pronto a abrir no <strong>MotoAtlas Replay</strong>.
+                  </p>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-extrabold text-slate-200">
+                        Google OAuth Client ID (Web)
+                      </label>
+                      <input
+                        type="text"
+                        value={driveClientIdInput}
+                        onChange={(e) => setDriveClientIdInput(e.target.value)}
+                        placeholder="123456789-xxxx.apps.googleusercontent.com"
+                        className="w-full rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-extrabold text-slate-200">
+                        Pasta no Google Drive
+                      </label>
+                      <input
+                        type="text"
+                        value={driveFolderInput}
+                        onChange={(e) => setDriveFolderInput(e.target.value)}
+                        placeholder="MotoAtlas_Logs"
+                        className="w-full rounded-xl px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <label className="flex items-center gap-2 text-xs font-bold text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={driveAutoSyncInput}
+                        onChange={(e) => {
+                          const ativo = e.target.checked;
+                          setDriveAutoSyncInput(ativo);
+                          guardarConfiguracaoDriveSolo(driveClientIdInput, driveFolderInput, ativo);
+                          setDriveConfig(obterConfiguracaoDriveSolo());
+                        }}
+                        className="rounded border-slate-600 text-sky-500 focus:ring-sky-500"
+                      />
+                      <span>Envio automático ao terminar passeio</span>
+                    </label>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {driveConfig.pendingCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const n = await sincronizarPendentesDrive();
+                            setDriveConfig(obterConfiguracaoDriveSolo());
+                            setDriveFeedback(
+                              n > 0
+                                ? `${n} ficheiro(s) pendente(s) sincronizado(s) com o Drive.`
+                                : 'Sem ligação ou sem permissão ativa para enviar agora.'
+                            );
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-extrabold text-[11px]"
+                        >
+                          Sincronizar Fila ({driveConfig.pendingCount})
+                        </button>
+                      )}
+
+                      {driveConfig.isConnected ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            desligarContaGoogleDriveSolo();
+                            setDriveConfig(obterConfiguracaoDriveSolo());
+                            setDriveFeedback('Conta Google Drive desligada neste dispositivo.');
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-rose-600/25 hover:bg-rose-600/40 border border-rose-500/60 text-rose-200 font-extrabold text-[11px]"
+                        >
+                          Desligar Drive
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={driveLigando}
+                          onClick={async () => {
+                            setDriveLigando(true);
+                            setDriveFeedback(null);
+                            try {
+                              guardarConfiguracaoDriveSolo(
+                                driveClientIdInput,
+                                driveFolderInput,
+                                driveAutoSyncInput
+                              );
+                              await ligarContaGoogleDriveSolo(driveClientIdInput);
+                              setDriveConfig(obterConfiguracaoDriveSolo());
+                              setDriveFeedback('Google Drive ligado com sucesso!');
+                            } catch (err: any) {
+                              setDriveFeedback(err?.message || 'Erro ao ligar ao Google Drive.');
+                            } finally {
+                              setDriveLigando(false);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 font-black text-[11px] flex items-center gap-1.5"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{driveLigando ? 'A ligar...' : 'Ligar Google Drive'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {driveFeedback && (
+                    <div className="text-[11px] font-bold text-sky-200 bg-slate-950/80 border border-sky-500/30 rounded-lg px-2.5 py-1.5">
+                      {driveFeedback}
+                    </div>
+                  )}
                 </div>
 
                 {/* Gestão de Radares & Pontos de Atenção Pessoais */}
