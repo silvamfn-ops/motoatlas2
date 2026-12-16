@@ -805,7 +805,8 @@ export default function App() {
           )
             .then((novasRotas) => {
               if (novasRotas.length > 0) {
-                const instrucaoAnterior = `${passoCorrente?.instrucao || ''}_${passoCorrente?.rua || ''}`;
+                const passoAnteriorRef = rotaSelecionada.passos?.[indicePassoAtivo];
+                const instrucaoAnterior = `${passoAnteriorRef?.instrucao || ''}_${passoAnteriorRef?.rua || ''}`;
                 const primeiroPasso = novasRotas[0]?.passos?.[0];
                 const novaInstrucao = `${primeiroPasso?.instrucao || ''}_${primeiroPasso?.rua || ''}`;
 
