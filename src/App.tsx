@@ -636,7 +636,11 @@ export default function App() {
       return rotas.find((r) => r.id === decisaoIA.rota_escolhida_id) || rotas[0];
     }
     if (modoAtivo === 'sem_portagens') {
-      return rotas.find((r) => !r.temPortagens) || rotas[0];
+      return (
+        rotas.find((r) => r.tipoVia === 'sem_portagens') ||
+        rotas.find((r) => !r.temPortagens) ||
+        rotas[0]
+      );
     }
     if (modoAtivo === 'sinuosa') {
       return (
@@ -644,7 +648,10 @@ export default function App() {
         [...rotas].sort((a, b) => (b.indiceSinuosidade || 0) - (a.indiceSinuosidade || 0))[0]
       );
     }
-    return [...rotas].sort((a, b) => a.tempoEstimadoMin - b.tempoEstimadoMin)[0];
+    return (
+      rotas.find((r) => r.tipoVia === 'rapida') ||
+      [...rotas].sort((a, b) => a.tempoEstimadoMin - b.tempoEstimadoMin)[0]
+    );
   }, [rotas, modoAtivo, decisaoIA, rotaManualId]);
 
   const passosLista = rotaSelecionada?.passos || [];
@@ -4224,7 +4231,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.8.2)
+                Guardar (v2.8.4)
               </button>
             </div>
           </div>
@@ -4348,7 +4355,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.8.2)
+                  Guardar (v2.8.4)
                 </button>
               </div>
             </div>

@@ -379,13 +379,50 @@ export async function calcularRotasAlternativas(
     : `${origem.lng},${origem.lat};${destino.lng},${destino.lat}`;
 
   const urlPrincipal = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=3&steps=true`;
-  const urlSemPortagens = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true&exclude=toll`;
-  const urlSinuosa = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=true&steps=true&exclude=motorway`;
 
-  const [resPrincipal, resSemPortagens, resSinuosa] = await Promise.allSettled([
+  // Valhalla OpenStreetMap Routing suporta nativamente costing="motorcycle" com use_tolls e use_highways
+  const valhallaLocations = paragemIntermedia
+    ? [
+        { lat: origem.lat, lon: origem.lng, type: 'break' },
+        { lat: paragemIntermedia.lat, lon: paragemIntermedia.lng, type: 'through' },
+        { lat: destino.lat, lon: destino.lng, type: 'break' },
+      ]
+    : [
+        { lat: origem.lat, lon: origem.lng, type: 'break' },
+        { lat: destino.lat, lon: destino.lng, type: 'break' },
+      ];
+
+  const pedirValhallaMota = async (opcoesCosting: Record<string, number>) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch('https://valhalla1.openstreetmap.de/route', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          locations: valhallaLocations,
+          costing: 'motorcycle',
+          costing_options: {
+            motorcycle: opcoesCosting,
+          },
+          directions_options: {
+            units: 'kilometers',
+            language: 'pt-PT',
+          },
+        }),
+      });
+      if (!resp.ok) throw new Error(`Valhalla HTTP ${resp.status}`);
+      return await resp.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const [resPrincipal, resValhallaSemPortagens, resValhallaTouring] = await Promise.allSettled([
     fetch(urlPrincipal).then((r) => r.json()),
-    fetch(urlSemPortagens).then((r) => r.json()),
-    fetch(urlSinuosa).then((r) => r.json()),
+    pedirValhallaMota({ use_tolls: 0.0, use_highways: 0.45, use_trails: 0.0 }),
+    pedirValhallaMota({ use_tolls: 0.0, use_highways: 0.05, use_trails: 0.45 }),
   ]);
 
   const processarRotaOSRM = (
@@ -528,70 +565,325 @@ export async function calcularRotasAlternativas(
     };
   };
 
+  const decodificarPolyline6 = (encoded: string): Array<[number, number]> => {
+    const coords: Array<[number, number]> = [];
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    while (index < encoded.length) {
+      let b: number;
+      let shift = 0;
+      let result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      const dlat = result & 1 ? ~(result >> 1) : result >> 1;
+      lat += dlat;
+
+      shift = 0;
+      result = 0;
+      do {
+        b = encoded.charCodeAt(index++) - 63;
+        result |= (b & 0x1f) << shift;
+        shift += 5;
+      } while (b >= 0x20);
+      const dlng = result & 1 ? ~(result >> 1) : result >> 1;
+      lng += dlng;
+
+      coords.push([lat / 1e6, lng / 1e6]);
+    }
+    return coords;
+  };
+
+  const mapearManobraValhalla = (typeCode: number): { tipo: string; mod?: string } => {
+    switch (typeCode) {
+      case 1:
+      case 2:
+      case 3:
+        return { tipo: 'depart' };
+      case 4:
+      case 5:
+      case 6:
+        return { tipo: 'arrive' };
+      case 7:
+      case 8:
+        return { tipo: 'continue', mod: 'straight' };
+      case 9:
+        return { tipo: 'turn', mod: 'slight right' };
+      case 10:
+        return { tipo: 'turn', mod: 'right' };
+      case 11:
+        return { tipo: 'turn', mod: 'sharp right' };
+      case 12:
+      case 13:
+        return { tipo: 'turn', mod: 'uturn' };
+      case 14:
+        return { tipo: 'turn', mod: 'sharp left' };
+      case 15:
+        return { tipo: 'turn', mod: 'left' };
+      case 16:
+        return { tipo: 'turn', mod: 'slight left' };
+      case 18:
+      case 20:
+        return { tipo: 'off ramp', mod: 'right' };
+      case 19:
+      case 21:
+        return { tipo: 'off ramp', mod: 'left' };
+      case 23:
+        return { tipo: 'fork', mod: 'right' };
+      case 24:
+        return { tipo: 'fork', mod: 'left' };
+      case 26:
+      case 27:
+        return { tipo: 'roundabout' };
+      default:
+        return { tipo: 'turn', mod: 'straight' };
+    }
+  };
+
+  const processarRotaValhalla = (
+    trip: any,
+    id: string,
+    labelPrefix: string,
+    tipoVia: 'sem_portagens' | 'sinuosa'
+  ): RotaCompleta | null => {
+    const legs = Array.isArray(trip?.legs) ? trip.legs : [];
+    if (legs.length === 0) return null;
+
+    const coordsLatLng: Array<[number, number]> = [];
+    for (const leg of legs) {
+      if (typeof leg.shape === 'string' && leg.shape.length > 0) {
+        const pts = decodificarPolyline6(leg.shape);
+        if (coordsLatLng.length > 0 && pts.length > 0) {
+          coordsLatLng.push(...pts.slice(1));
+        } else {
+          coordsLatLng.push(...pts);
+        }
+      }
+    }
+    if (coordsLatLng.length < 2) return null;
+
+    const coordsObj = coordsLatLng.map(([lat, lng]) => ({ lat, lng }));
+    const distRawKm = typeof trip.summary?.length === 'number' ? trip.summary.length : 1;
+    const durRawSec = typeof trip.summary?.time === 'number' ? trip.summary.time : 60;
+    const distanciaKm = Math.max(1, Math.round(distRawKm));
+    const tempoEstimadoMin = Math.max(1, Math.round(durRawSec / 60));
+    const indiceSinuosidade = calcularIndiceSinuosidade(coordsLatLng, distanciaKm);
+
+    const passos: PassoNavegacao[] = [];
+    const nomesViasSet = new Set<string>();
+
+    for (const leg of legs) {
+      const legCoords = typeof leg.shape === 'string' ? decodificarPolyline6(leg.shape) : coordsLatLng;
+      const maneuvers = Array.isArray(leg.maneuvers) ? leg.maneuvers : [];
+      for (const m of maneuvers) {
+        const { tipo, mod } = mapearManobraValhalla(Number(m.type ?? 8));
+        const exitNum =
+          typeof m.roundabout_exit_count === 'number' && m.roundabout_exit_count > 0
+            ? m.roundabout_exit_count
+            : undefined;
+        const streetArr = Array.isArray(m.street_names) ? m.street_names : [];
+        const beginStreetArr = Array.isArray(m.begin_street_names) ? m.begin_street_names : [];
+        const ruaNome = streetArr[0] || beginStreetArr[0] || 'Via sem nome';
+        if (ruaNome && ruaNome !== 'Via sem nome' && ruaNome.length > 1) {
+          nomesViasSet.add(ruaNome);
+        }
+        const shapeIdx = Math.min(
+          Math.max(0, Number(m.begin_shape_index ?? 0)),
+          Math.max(0, legCoords.length - 1)
+        );
+        const coordPasso: [number, number] = legCoords[shapeIdx] || [origem.lat, origem.lng];
+        const distM = Math.round((Number(m.length ?? 0)) * 1000);
+        const instrucao =
+          typeof m.instruction === 'string' && m.instruction.trim().length > 0
+            ? m.instruction.trim()
+            : traduzirManobraOSRM(tipo, mod, exitNum);
+
+        passos.push({
+          instrucao,
+          rua: ruaNome,
+          distanciaMetros: distM,
+          tipoManobra: tipo,
+          modificador: mod,
+          saidaRotunda: exitNum,
+          coordenada: coordPasso,
+          limiteViaKmh: estimarLimiteViaPortugal(ruaNome, ruaNome),
+          faixas: extrairFaixasPasso({
+            maneuver: { type: tipo, modifier: mod, exit: exitNum },
+            name: ruaNome,
+          }),
+        });
+      }
+    }
+
+    const vias = Array.from(nomesViasSet).slice(0, 3);
+    const prefixoParagem = paragemIntermedia ? `Via ${paragemIntermedia.nome} • ` : '';
+    const resumoVias =
+      vias.length > 0 ? `${prefixoParagem}Via ${vias.join(', ')}` : `${prefixoParagem}${labelPrefix}`;
+
+    const pontosNegrosRota = detetarPontosNegrosNaRota(coordsLatLng);
+    const radaresRota = detetarRadaresNaRota(coordsLatLng, listaRadaresBase);
+    const viasPontosNegros = Array.from(new Set(pontosNegrosRota.map((p) => p.via)));
+
+    const ultimoCoord = coordsLatLng[coordsLatLng.length - 1];
+    const distOffRoadM = ultimoCoord
+      ? Math.round(calcularDistanciaMetros(ultimoCoord[0], ultimoCoord[1], destino.lat, destino.lng))
+      : 0;
+    const temAproximacaoOffRoad = Boolean(
+      ultimoCoord && (destino.offRoad || distOffRoadM > 35) && distOffRoadM > 5
+    );
+    const aproximacaoOffRoad =
+      temAproximacaoOffRoad && ultimoCoord
+        ? {
+            pontoEstrada: ultimoCoord,
+            pontoDestino: [destino.lat, destino.lng] as [number, number],
+            distanciaMetros: distOffRoadM,
+            azimuteGraus: Math.round(
+              calcularBearingGraus(ultimoCoord[0], ultimoCoord[1], destino.lat, destino.lng)
+            ),
+          }
+        : undefined;
+
+    return {
+      id,
+      resumo: aproximacaoOffRoad
+        ? `${resumoVias} + ${aproximacaoOffRoad.distanciaMetros}m Off-Road (${aproximacaoOffRoad.azimuteGraus}°)`
+        : resumoVias,
+      distanciaKm,
+      tempoEstimadoMin,
+      atrasoTransitoMin: 0,
+      temPortagens: false,
+      indiceSinuosidade,
+      incidentes: [],
+      coordenadas: coordsLatLng,
+      tipoVia,
+      passos,
+      pontosNegrosRota,
+      radaresRota,
+      incidentesTransitoRota: [],
+      nivelTransito: 'livre',
+      pontosNegrosCount: pontosNegrosRota.length,
+      pontosNegrosVias: viasPontosNegros,
+      pontosAmostragem: extrairPontosAmostragem(coordsObj, tempoEstimadoMin, horaPartida),
+      aproximacaoOffRoad,
+    };
+  };
+
+  // Fallback OSRM com waypoint de desvio lateral caso o Valhalla esteja indisponível
+  const calcularDesvioOSRMFallback = async (
+    fatorLateral: number,
+    id: string,
+    label: string,
+    tipoVia: 'sem_portagens' | 'sinuosa'
+  ): Promise<RotaCompleta | null> => {
+    try {
+      const midLat = (origem.lat + destino.lat) / 2;
+      const midLng = (origem.lng + destino.lng) / 2;
+      const dLat = destino.lat - origem.lat;
+      const dLng = destino.lng - origem.lng;
+      const viaLat = midLat - dLng * fatorLateral;
+      const viaLng = midLng + dLat * fatorLateral;
+      const coordsAlt = paragemIntermedia
+        ? `${origem.lng},${origem.lat};${paragemIntermedia.lng},${paragemIntermedia.lat};${viaLng.toFixed(5)},${viaLat.toFixed(5)};${destino.lng},${destino.lat}`
+        : `${origem.lng},${origem.lat};${viaLng.toFixed(5)},${viaLat.toFixed(5)};${destino.lng},${destino.lat}`;
+      const urlAlt = `https://router.project-osrm.org/route/v1/driving/${coordsAlt}?overview=full&geometries=geojson&steps=true`;
+      const resp = await fetch(urlAlt);
+      if (!resp.ok) return null;
+      const json = await resp.json();
+      if (Array.isArray(json?.routes) && json.routes.length > 0) {
+        return processarRotaOSRM(json.routes[0], id, label, false, tipoVia);
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   const rotasBrutasOSRM: any[] = [];
   if (resPrincipal.status === 'fulfilled' && Array.isArray(resPrincipal.value?.routes)) {
     rotasBrutasOSRM.push(...resPrincipal.value.routes);
   }
 
+  // 1. Rota Rápida (OSRM principal)
   if (rotasBrutasOSRM.length > 0) {
     rotas.push(processarRotaOSRM(rotasBrutasOSRM[0], 'rota_rapida', 'Trajeto Mais Rápido', true, 'rapida'));
   }
 
-  if (resSemPortagens.status === 'fulfilled' && resSemPortagens.value?.routes?.length > 0) {
-    const rNoToll = resSemPortagens.value.routes[0];
-    rotas.push(
-      processarRotaOSRM(
-        rNoToll,
+  // 2. Rota Sem Portagens (Valhalla Motorcycle use_tolls=0 -> fallback alternativa OSRM / desvio)
+  let rotaSemPortagensPronta: RotaCompleta | null = null;
+  if (
+    resValhallaSemPortagens.status === 'fulfilled' &&
+    resValhallaSemPortagens.value?.trip
+  ) {
+    rotaSemPortagensPronta = processarRotaValhalla(
+      resValhallaSemPortagens.value.trip,
+      'rota_sem_portagens',
+      'Sem Portagens / Nacionais',
+      'sem_portagens'
+    );
+  }
+  if (!rotaSemPortagensPronta) {
+    const altSemPortagemOSRM = rotasBrutasOSRM.slice(1).find((r) => {
+      const steps = (r.legs || []).flatMap((l: any) => l.steps || []);
+      const viasStr = steps.map((s: any) => `${s.ref || ''} ${s.name || ''}`).join(' ').toUpperCase();
+      return !/A(1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|22|23|24|25|28|29|33|41|42)/.test(viasStr);
+    });
+    if (altSemPortagemOSRM) {
+      rotaSemPortagensPronta = processarRotaOSRM(
+        altSemPortagemOSRM,
         'rota_sem_portagens',
         'Sem Portagens / Nacionais',
         false,
         'sem_portagens'
-      )
-    );
-  } else if (rotasBrutasOSRM.length > 1) {
-    rotas.push(
-      processarRotaOSRM(
-        rotasBrutasOSRM[1],
+      );
+    } else {
+      rotaSemPortagensPronta = await calcularDesvioOSRMFallback(
+        0.14,
         'rota_sem_portagens',
-        'Alternativa / Nacionais',
-        false,
+        'Sem Portagens / Nacionais',
         'sem_portagens'
-      )
-    );
+      );
+    }
+  }
+  if (rotaSemPortagensPronta) {
+    rotas.push(rotaSemPortagensPronta);
   }
 
-  // Rota Sinuosa / Touring (Curvy Roads)
-  if (resSinuosa.status === 'fulfilled' && resSinuosa.value?.routes?.length > 0) {
-    const rCurvy = resSinuosa.value.routes[0];
-    rotas.push(
-      processarRotaOSRM(
-        rCurvy,
+  // 3. Rota Sinuosa / Touring (Valhalla Motorcycle curvy -> fallback alternativa OSRM / desvio oposto)
+  let rotaSinuosaPronta: RotaCompleta | null = null;
+  if (
+    resValhallaTouring.status === 'fulfilled' &&
+    resValhallaTouring.value?.trip
+  ) {
+    rotaSinuosaPronta = processarRotaValhalla(
+      resValhallaTouring.value.trip,
+      'rota_sinuosa',
+      'Estradas Nacionais / Touring',
+      'sinuosa'
+    );
+  }
+  if (!rotaSinuosaPronta) {
+    if (rotasBrutasOSRM.length > 2) {
+      rotaSinuosaPronta = processarRotaOSRM(
+        rotasBrutasOSRM[2],
         'rota_sinuosa',
         'Estradas Nacionais / Touring',
         false,
         'sinuosa'
-      )
-    );
-  } else if (rotasBrutasOSRM.length > 2) {
-    rotas.push(
-      processarRotaOSRM(
-        rotasBrutasOSRM[2],
+      );
+    } else {
+      rotaSinuosaPronta = await calcularDesvioOSRMFallback(
+        -0.18,
         'rota_sinuosa',
-        'Alternativa Touring',
-        false,
+        'Estradas Nacionais / Touring',
         'sinuosa'
-      )
-    );
-  } else if (rotasBrutasOSRM.length > 1) {
-    rotas.push(
-      processarRotaOSRM(
-        rotasBrutasOSRM[1],
-        'rota_sinuosa',
-        'Alternativa Touring',
-        false,
-        'sinuosa'
-      )
-    );
+      );
+    }
+  }
+  if (rotaSinuosaPronta) {
+    rotas.push(rotaSinuosaPronta);
   }
 
   if (tomtomApiKey.trim() && rotas.length > 0) {
