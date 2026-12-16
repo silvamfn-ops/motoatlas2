@@ -162,6 +162,26 @@ function formatarDistanciaNatural(metros: number): string {
   return `${km} km ${restoM} m`;
 }
 
+function normalizarNomeVia(via?: string | null): string {
+  if (!via) return '';
+  return via
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function saoMesmaVia(viaA?: string | null, viaB?: string | null): boolean {
+  const normA = normalizarNomeVia(viaA);
+  const normB = normalizarNomeVia(viaB);
+  if (!normA || !normB) return false;
+  if (normA === normB) return true;
+  // Ex.: "ic19" vs "ic19sintralisboa" ou "a5" vs "a5cascais"
+  if (normA.length >= 2 && normB.startsWith(normA)) return true;
+  if (normB.length >= 2 && normA.startsWith(normB)) return true;
+  return false;
+}
+
 function formatarDistanciaVoz(metros: number): string {
   const m = Math.max(0, Math.round(metros));
   if (m < 1000) return `${m} metros`;
@@ -720,8 +740,15 @@ export default function App() {
             return distM <= 75 ? 'Saia da rotunda.' : 'Entre na rotunda.';
           }
 
+          const viaAnterior =
+            indicePassoAtivo > 0
+              ? passos[indicePassoAtivo - 1]?.rua
+              : infoViaLivre?.nomeVia;
+          const mesmaEstrada = saoMesmaVia(p.rua, viaAnterior);
           const alvoVia =
-            p.rua && p.rua !== 'Via sem nome' ? ` para ${p.rua}` : '';
+            p.rua && p.rua !== 'Via sem nome' && !mesmaEstrada
+              ? ` para ${p.rua}`
+              : '';
 
           if (distM <= 70) {
             return `Agora, ${p.instrucao}${alvoVia}.`;
@@ -4237,7 +4264,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.8.5)
+                Guardar (v2.8.6)
               </button>
             </div>
           </div>
@@ -4361,7 +4388,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.8.5)
+                  Guardar (v2.8.6)
                 </button>
               </div>
             </div>
@@ -4417,8 +4444,18 @@ export default function App() {
     : '--:--';
 
   const lerAlertasVoz = () => {
+    const viaAnterior =
+      indicePassoAtivo > 0
+        ? passosLista[indicePassoAtivo - 1]?.rua
+        : infoViaLivre?.nomeVia;
+    const omitirVia =
+      !passoAtual?.rua ||
+      passoAtual.rua === 'Via sem nome' ||
+      saoMesmaVia(passoAtual.rua, viaAnterior);
     const msgManobra = passoAtual
-      ? `Em ${formatarDistanciaVoz(distanciaExibidaMetros)}, ${passoAtual.instrucao} na ${passoAtual.rua}.`
+      ? `Em ${formatarDistanciaVoz(distanciaExibidaMetros)}, ${passoAtual.instrucao}${
+          omitirVia ? '' : ` na ${passoAtual.rua}`
+        }.`
       : '';
     const msgRad =
       rotaSelecionada && rotaSelecionada.radaresRota.length > 0
@@ -4441,7 +4478,14 @@ export default function App() {
     setDistanciaAteManobraMetros(null);
     const p = passosLista[proxIdx];
     if (p) {
-      falarTexto(`Em ${formatarDistanciaVoz(p.distanciaMetros)}, ${p.instrucao} na ${p.rua}.`);
+      const viaPrev = proxIdx > 0 ? passosLista[proxIdx - 1]?.rua : infoViaLivre?.nomeVia;
+      const omitirVia =
+        !p.rua || p.rua === 'Via sem nome' || saoMesmaVia(p.rua, viaPrev);
+      falarTexto(
+        `Em ${formatarDistanciaVoz(p.distanciaMetros)}, ${p.instrucao}${
+          omitirVia ? '' : ` na ${p.rua}`
+        }.`
+      );
       if (Array.isArray(p.coordenada) && p.coordenada.length >= 2) {
         setSeguirMotoNoMapa(false);
         setManobraFocadaMapa({
