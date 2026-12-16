@@ -119,6 +119,7 @@ import {
   resumirTelemetria,
   ViagemGravada,
 } from './services/telemetryService';
+export type { PontoTelemetria, ViagemGravada };
 import {
   avaliarTrafegoInstantaneo,
   CondicoesClimaticasLog,
