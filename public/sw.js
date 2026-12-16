@@ -1,5 +1,5 @@
-const CACHE_STATIC = 'motoatlas-static-v268-fix2';
-const CACHE_TILES = 'motoatlas-osm-tiles-v268-fix2';
+const CACHE_STATIC = 'motoatlas-static-v282-clima-trafego';
+const CACHE_TILES = 'motoatlas-osm-tiles-v282-clima-trafego';
 
 const CORE_ASSETS = [
   './manifest.json',

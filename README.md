@@ -13,3 +13,5 @@ Cockpit GPS autónomo e 100% offline para motociclistas, construído com **React
 2. Carregar todos os ficheiros deste pacote para a branch `main`.
 3. Em **Settings → Pages → Source**, selecionar **GitHub Actions**.
 4. Aguardar o visto verde em **Actions** e adicionar o URL ao ecrã principal do iPhone (**Partilhar → Ecrã principal**).
+
+- **v2.8.2:** Atualização do rótulo da versão nas Configurações e incremento da cache do Service Worker (`v282-clima-trafego`) para forçar atualização imediata nos navegadores.
