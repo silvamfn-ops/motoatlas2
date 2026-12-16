@@ -805,12 +805,17 @@ export default function App() {
           )
             .then((novasRotas) => {
               if (novasRotas.length > 0) {
+                const instrucaoAnterior = `${passoCorrente?.instrucao || ''}_${passoCorrente?.rua || ''}`;
+                const primeiroPasso = novasRotas[0]?.passos?.[0];
+                const novaInstrucao = `${primeiroPasso?.instrucao || ''}_${primeiroPasso?.rua || ''}`;
+
                 setRotas(novasRotas);
                 passosAnunciadosRef.current.clear();
+                if (instrucaoAnterior === novaInstrucao) {
+                  passosAnunciadosRef.current.add('0_pre');
+                }
                 setIndicePassoAtivo(0);
                 setRotaManualId(null);
-
-                const primeiroPasso = novasRotas[0]?.passos?.[0];
                 const exigeInversao =
                   !sentidoInverso &&
                   primeiroPasso &&
@@ -862,7 +867,7 @@ export default function App() {
         if (!maisProximo || dist < maisProximo.distanciaMetros) {
           maisProximo = { radar: rad, distanciaMetros: dist };
         }
-      } else if (dist > rad.raioAlertaMetros + 300) {
+      } else if (dist > rad.raioAlertaMetros + 650) {
         radaresAnunciadosRef.current.delete(rad.id);
       }
     }
@@ -1021,7 +1026,7 @@ export default function App() {
         if (!maisProximo || dist < maisProximo.distanciaMetros) {
           maisProximo = { ponto: pn, distanciaMetros: dist };
         }
-      } else if (dist > pn.raioAlertaMetros + 300) {
+      } else if (dist > pn.raioAlertaMetros + 650) {
         pontosNegrosAnunciadosRef.current.delete(pn.id);
       }
     }
@@ -4231,7 +4236,7 @@ export default function App() {
                 type="submit"
                 className="px-6 py-3 rounded-xl text-sm font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 min-h-[48px] shadow-lg"
               >
-                Guardar (v2.8.4)
+                Guardar (v2.8.5)
               </button>
             </div>
           </div>
@@ -4355,7 +4360,7 @@ export default function App() {
                   type="submit"
                   className="py-2.5 px-3 rounded-xl text-xs font-extrabold bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-lg"
                 >
-                  Guardar (v2.8.4)
+                  Guardar (v2.8.5)
                 </button>
               </div>
             </div>
@@ -5858,7 +5863,10 @@ export default function App() {
                   pontosGravacaoRef.current = [];
                   inicioGravacaoTsRef.current = Date.now();
                   passosAnunciadosRef.current.clear();
-                setIndicePassoAtivo(0);
+                  if (passosLista.length > 0) {
+                    passosAnunciadosRef.current.add('0_pre');
+                  }
+                  setIndicePassoAtivo(0);
                   setModoMinimalistaPreto(false);
                   setSoMapaExpandido(false);
                   setSeguirMotoNoMapa(true);

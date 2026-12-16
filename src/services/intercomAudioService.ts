@@ -1,6 +1,5 @@
 // Evita o corte da primeira sílaba em intercomunicadores Bluetooth (Cardo, Sena, Interphone)
-// ao acordar o canal HFP/A2DP com um pulso suave de 280ms antes da voz TTS,
-// gerindo uma fila sequencial limpa para impedir cortes e sobreposições (ex.: em rotundas).
+// e bloqueia repetições de mensagens num horizonte de 15 segundos (mesmo com alertas intercalados).
 
 export interface OpcaoVozPT {
   voiceURI: string;
@@ -15,8 +14,16 @@ interface ItemFilaVoz {
 
 const filaVoz: ItemFilaVoz[] = [];
 let falandoAtualmente = false;
-let ultimoTextoFalado = '';
-let timestampUltimoTexto = 0;
+const historicoFalado = new Map<string, number>();
+const JANELA_ANTI_REPETICAO_MS = 15000;
+
+function normalizarChaveFala(texto: string): string {
+  return texto
+    .toLowerCase()
+    .replace(/\d+/g, '#')
+    .replace(/[.,!?;:]+/g, '')
+    .trim();
+}
 
 export function limparFilaVoz(): void {
   filaVoz.length = 0;
@@ -81,6 +88,10 @@ function tocarPulsoAcordarIntercom(): Promise<void> {
 function reproduzirUtterance(texto: string, voiceURI?: string): Promise<void> {
   return new Promise((resolve) => {
     try {
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+        window.speechSynthesis.cancel();
+      }
+
       const utter = new SpeechSynthesisUtterance(texto);
       const voices = window.speechSynthesis.getVoices() || [];
       const selecionada =
@@ -137,7 +148,7 @@ async function processarFilaVoz(): Promise<void> {
     await reproduzirUtterance(item.texto, item.voiceURI);
 
     if (filaVoz.length > 0) {
-      await new Promise((r) => setTimeout(r, 220));
+      await new Promise((r) => setTimeout(r, 250));
     }
   }
 
@@ -158,11 +169,24 @@ export async function falarComIntercom(
   if (!textoLimpo) return;
 
   const agora = Date.now();
-  if (textoLimpo === ultimoTextoFalado && agora - timestampUltimoTexto < 4500) {
+  const chave = normalizarChaveFala(textoLimpo);
+
+  for (const [k, ts] of historicoFalado.entries()) {
+    if (agora - ts > JANELA_ANTI_REPETICAO_MS) {
+      historicoFalado.delete(k);
+    }
+  }
+
+  const ultimoTs = historicoFalado.get(chave);
+  if (ultimoTs && agora - ultimoTs < JANELA_ANTI_REPETICAO_MS) {
     return;
   }
-  ultimoTextoFalado = textoLimpo;
-  timestampUltimoTexto = agora;
+
+  if (filaVoz.some((item) => normalizarChaveFala(item.texto) === chave)) {
+    return;
+  }
+
+  historicoFalado.set(chave, agora);
 
   if (prioridadeAlta) {
     limparFilaVoz();
