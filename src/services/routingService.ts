@@ -1,4 +1,5 @@
 import { extrairPontosAmostragem, RotaCandidata } from './aiRouteService';
+import { obterFatorEtaCalibrado } from './habitLearningService';
 import { avaliarTransitoNaRota, IncidenteTransito } from './trafficService';
 import {
   calcularBearingGraus,
@@ -78,11 +79,13 @@ export interface PassoNavegacao {
   instrucao: string;
   rua: string;
   distanciaMetros: number;
+  duracaoSegundos: number;
   tipoManobra: string;
   modificador?: string;
   saidaRotunda?: number;
   anguloSaidaRotunda?: number;
   coordenada: [number, number];
+  indiceCoordRota: number;
   limiteViaKmh: number;
   faixas: FaixaVia[];
 }
@@ -90,6 +93,7 @@ export interface PassoNavegacao {
 export interface RotaCompleta extends RotaCandidata {
   coordenadas: Array<[number, number]>;
   tipoVia: 'rapida' | 'sem_portagens' | 'sinuosa';
+  tempoBaseOsrmMin: number;
   passos: PassoNavegacao[];
   pontosNegrosRota: PontoNegroANSR[];
   radaresRota: RadarSINCRO[];
@@ -217,29 +221,29 @@ export function isManobraRotunda(type?: string, modifier?: string): boolean {
 
 function traduzirManobraOSRM(type?: string, modifier?: string, exit?: number): string {
   if (type === 'arrive') return 'Chegada ao destino';
-  if (type === 'depart') return 'Iniciar marcha';
+  if (type === 'depart') return 'Siga em frente';
   if (isManobraRotunda(type, modifier)) {
     if (typeof exit === 'number' && exit > 0) {
-      return `Na rotunda, sair na ${exit}.ª saída`;
+      return `Na rotunda, saia na ${exit}.ª saída`;
     }
-    return 'Entrar na rotunda';
+    return 'Entre na rotunda';
   }
   if (type === 'off ramp') {
-    if (modifier?.includes('left')) return 'Sair à esquerda';
-    return 'Sair à direita';
+    if (modifier?.includes('left')) return 'Saia à esquerda';
+    return 'Saia à direita';
   }
   if (type === 'fork') {
-    if (modifier?.includes('left')) return 'Manter à esquerda na bifurcação';
-    return 'Manter à direita na bifurcação';
+    if (modifier?.includes('left')) return 'Mantenha-se à esquerda';
+    return 'Mantenha-se à direita';
   }
-  if (modifier?.includes('sharp left')) return 'Curva fechada à esquerda';
-  if (modifier?.includes('sharp right')) return 'Curva fechada à direita';
-  if (modifier?.includes('slight left')) return 'Manter à esquerda';
-  if (modifier?.includes('slight right')) return 'Manter à direita';
-  if (modifier?.includes('left')) return 'Virar à esquerda';
-  if (modifier?.includes('right')) return 'Virar à direita';
-  if (modifier?.includes('uturn')) return 'Inversão de marcha';
-  return 'Seguir em frente';
+  if (modifier?.includes('sharp left')) return 'Vire muito à esquerda';
+  if (modifier?.includes('sharp right')) return 'Vire muito à direita';
+  if (modifier?.includes('slight left')) return 'Mantenha-se à esquerda';
+  if (modifier?.includes('slight right')) return 'Mantenha-se à direita';
+  if (modifier?.includes('left')) return 'Vire à esquerda';
+  if (modifier?.includes('right')) return 'Vire à direita';
+  if (modifier?.includes('uturn')) return 'Faça inversão de marcha';
+  return 'Siga em frente';
 }
 
 function estimarLimiteViaPortugal(ref?: string, name?: string): number {
@@ -316,8 +320,6 @@ function extrairFaixasPasso(step: any): FaixaVia[] {
     ];
   }
 
-  // Fallback inteligente para rotundas de 2 faixas quando o OSRM não devolve dados explícitos de faixas:
-  // 1.ª saída -> via da direita; 2.ª saída -> ambas; 3.ª+ saída -> via da esquerda/interior.
   if (isManobraRotunda(type, mod)) {
     const exitN = Number(step.maneuver?.exit ?? step.exit ?? 0);
     if (exitN === 1) {
@@ -341,7 +343,26 @@ function extrairFaixasPasso(step: any): FaixaVia[] {
   return [{ direcao: 'straight', ativa: true }];
 }
 
-// Calcula índice de sinuosidade (0 a 100) medindo variações angulares acumuladas por km
+function encontrarIndiceCoordMaisProximo(
+  coords: Array<[number, number]>,
+  alvo: [number, number],
+  inicioBusca = 0
+): number {
+  if (coords.length === 0) return 0;
+  let melhorIdx = Math.max(0, Math.min(inicioBusca, coords.length - 1));
+  let menorDist = Infinity;
+
+  for (let i = melhorIdx; i < coords.length; i++) {
+    const d = calcularDistanciaMetros(coords[i][0], coords[i][1], alvo[0], alvo[1]);
+    if (d < menorDist) {
+      menorDist = d;
+      melhorIdx = i;
+    }
+    if (d < 8 && i > inicioBusca) break;
+  }
+  return melhorIdx;
+}
+
 function calcularIndiceSinuosidade(coords: Array<[number, number]>, distanciaKm: number): number {
   if (coords.length < 6 || distanciaKm <= 0) return 10;
   let anguloAcumulado = 0;
@@ -371,6 +392,7 @@ export async function calcularRotasAlternativas(
 ): Promise<RotaCompleta[]> {
   const fatorTransitoMota =
     PERFIS_CONDUTOR_CONFIG[perfilCondutor]?.fatorAtrasoTransito ?? 0.6;
+  const fatorEtaAprendido = obterFatorEtaCalibrado(perfilCondutor, destino.nome);
   const horaPartida = new Date();
   const rotas: RotaCompleta[] = [];
 
@@ -380,7 +402,6 @@ export async function calcularRotasAlternativas(
 
   const urlPrincipal = `https://router.project-osrm.org/route/v1/driving/${coordsParam}?overview=full&geometries=geojson&alternatives=3&steps=true`;
 
-  // Valhalla OpenStreetMap Routing suporta nativamente costing="motorcycle" com use_tolls e use_highways
   const valhallaLocations = paragemIntermedia
     ? [
         { lat: origem.lat, lon: origem.lng, type: 'break' },
@@ -437,10 +458,12 @@ export async function calcularRotasAlternativas(
     );
     const coordsObj = coordsLatLng.map(([lat, lng]) => ({ lat, lng }));
     const distanciaKm = Math.max(1, Math.round(route.distance / 1000));
-    const tempoEstimadoMin = Math.max(1, Math.round(route.duration / 60));
+    const tempoBaseOsrmMin = Math.max(1, Math.round(route.duration / 60));
+    const tempoEstimadoMin = Math.max(1, Math.round(tempoBaseOsrmMin * fatorEtaAprendido));
     const indiceSinuosidade = calcularIndiceSinuosidade(coordsLatLng, distanciaKm);
 
     const stepsRaw = (route.legs || []).flatMap((leg: any) => leg.steps || []);
+    let cursorCoord = 0;
 
     const passos: PassoNavegacao[] = stepsRaw.map((s: any, idx: number) => {
       const mType = s.maneuver?.type || 'straight';
@@ -464,13 +487,11 @@ export async function calcularRotasAlternativas(
 
       const tipoNormalizado = isManobraRotunda(mType, mMod) ? 'roundabout' : mType;
 
-      // Calcula o ângulo real da saída da rotunda relativamente ao sentido de entrada (0° = em frente, +90° = direita, -90° = esquerda, 180° = inversão)
       let anguloSaidaRotunda: number | undefined = undefined;
       if (tipoNormalizado === 'roundabout') {
         const bBefore = typeof s.maneuver?.bearing_before === 'number' ? s.maneuver.bearing_before : undefined;
         let bAfter = typeof s.maneuver?.bearing_after === 'number' ? s.maneuver.bearing_after : undefined;
 
-        // Se o passo seguinte for `exit roundabout`, o bearing_after desse passo dá o rumo exato da saída!
         const nextS = stepsRaw[idx + 1];
         if (nextS && isManobraRotunda(nextS.maneuver?.type, nextS.maneuver?.modifier)) {
           if (typeof nextS.maneuver?.bearing_after === 'number') {
@@ -480,24 +501,28 @@ export async function calcularRotasAlternativas(
 
         if (typeof bBefore === 'number' && typeof bAfter === 'number') {
           let rel = ((bAfter - bBefore + 540) % 360) - 180;
-          // Evita ângulos demasiado próximos da entrada (180°) para manter legibilidade gráfica
           if (Math.abs(rel) > 165) rel = rel >= 0 ? 155 : -155;
           anguloSaidaRotunda = Math.round(rel);
         }
       }
 
+      const coordPasso: [number, number] = [
+        s.maneuver?.location?.[1] || origem.lat,
+        s.maneuver?.location?.[0] || origem.lng,
+      ];
+      cursorCoord = encontrarIndiceCoordMaisProximo(coordsLatLng, coordPasso, cursorCoord);
+
       return {
         instrucao: traduzirManobraOSRM(tipoNormalizado, mMod, exitNum),
         rua: s.name || s.ref || 'Via sem nome',
         distanciaMetros: Math.round(s.distance || 0),
+        duracaoSegundos: Math.round((s.duration || 0) * fatorEtaAprendido),
         tipoManobra: tipoNormalizado,
         modificador: mMod,
         saidaRotunda: exitNum,
         anguloSaidaRotunda,
-        coordenada: [
-          s.maneuver?.location?.[1] || origem.lat,
-          s.maneuver?.location?.[0] || origem.lng,
-        ],
+        coordenada: coordPasso,
+        indiceCoordRota: cursorCoord,
         limiteViaKmh: estimarLimiteViaPortugal(s.ref, s.name),
         faixas: extrairFaixasPasso(s),
       };
@@ -546,6 +571,7 @@ export async function calcularRotasAlternativas(
         ? `${resumoVias} + ${aproximacaoOffRoad.distanciaMetros}m Off-Road (${aproximacaoOffRoad.azimuteGraus}°)`
         : resumoVias,
       distanciaKm,
+      tempoBaseOsrmMin,
       tempoEstimadoMin,
       atrasoTransitoMin: 0,
       temPortagens: detetouAutoestradaPortagem,
@@ -669,11 +695,13 @@ export async function calcularRotasAlternativas(
     const distRawKm = typeof trip.summary?.length === 'number' ? trip.summary.length : 1;
     const durRawSec = typeof trip.summary?.time === 'number' ? trip.summary.time : 60;
     const distanciaKm = Math.max(1, Math.round(distRawKm));
-    const tempoEstimadoMin = Math.max(1, Math.round(durRawSec / 60));
+    const tempoBaseOsrmMin = Math.max(1, Math.round(durRawSec / 60));
+    const tempoEstimadoMin = Math.max(1, Math.round(tempoBaseOsrmMin * fatorEtaAprendido));
     const indiceSinuosidade = calcularIndiceSinuosidade(coordsLatLng, distanciaKm);
 
     const passos: PassoNavegacao[] = [];
     const nomesViasSet = new Set<string>();
+    let offsetLegCoords = 0;
 
     for (const leg of legs) {
       const legCoords = typeof leg.shape === 'string' ? decodificarPolyline6(leg.shape) : coordsLatLng;
@@ -696,6 +724,7 @@ export async function calcularRotasAlternativas(
         );
         const coordPasso: [number, number] = legCoords[shapeIdx] || [origem.lat, origem.lng];
         const distM = Math.round((Number(m.length ?? 0)) * 1000);
+        const durS = Math.round((Number(m.time ?? 0)) * fatorEtaAprendido);
         const instrucao =
           typeof m.instruction === 'string' && m.instruction.trim().length > 0
             ? m.instruction.trim()
@@ -705,10 +734,12 @@ export async function calcularRotasAlternativas(
           instrucao,
           rua: ruaNome,
           distanciaMetros: distM,
+          duracaoSegundos: durS,
           tipoManobra: tipo,
           modificador: mod,
           saidaRotunda: exitNum,
           coordenada: coordPasso,
+          indiceCoordRota: Math.min(coordsLatLng.length - 1, offsetLegCoords + shapeIdx),
           limiteViaKmh: estimarLimiteViaPortugal(ruaNome, ruaNome),
           faixas: extrairFaixasPasso({
             maneuver: { type: tipo, modifier: mod, exit: exitNum },
@@ -716,6 +747,7 @@ export async function calcularRotasAlternativas(
           }),
         });
       }
+      offsetLegCoords += Math.max(0, legCoords.length - 1);
     }
 
     const vias = Array.from(nomesViasSet).slice(0, 3);
@@ -752,6 +784,7 @@ export async function calcularRotasAlternativas(
         ? `${resumoVias} + ${aproximacaoOffRoad.distanciaMetros}m Off-Road (${aproximacaoOffRoad.azimuteGraus}°)`
         : resumoVias,
       distanciaKm,
+      tempoBaseOsrmMin,
       tempoEstimadoMin,
       atrasoTransitoMin: 0,
       temPortagens: false,
@@ -771,7 +804,6 @@ export async function calcularRotasAlternativas(
     };
   };
 
-  // Fallback OSRM com waypoint de desvio lateral caso o Valhalla esteja indisponível
   const calcularDesvioOSRMFallback = async (
     fatorLateral: number,
     id: string,
@@ -806,12 +838,10 @@ export async function calcularRotasAlternativas(
     rotasBrutasOSRM.push(...resPrincipal.value.routes);
   }
 
-  // 1. Rota Rápida (OSRM principal)
   if (rotasBrutasOSRM.length > 0) {
     rotas.push(processarRotaOSRM(rotasBrutasOSRM[0], 'rota_rapida', 'Trajeto Mais Rápido', true, 'rapida'));
   }
 
-  // 2. Rota Sem Portagens (Valhalla Motorcycle use_tolls=0 -> fallback alternativa OSRM / desvio)
   let rotaSemPortagensPronta: RotaCompleta | null = null;
   if (
     resValhallaSemPortagens.status === 'fulfilled' &&
@@ -828,7 +858,7 @@ export async function calcularRotasAlternativas(
     const altSemPortagemOSRM = rotasBrutasOSRM.slice(1).find((r) => {
       const steps = (r.legs || []).flatMap((l: any) => l.steps || []);
       const viasStr = steps.map((s: any) => `${s.ref || ''} ${s.name || ''}`).join(' ').toUpperCase();
-      return !/A(1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|22|23|24|25|28|29|33|41|42)/.test(viasStr);
+      return !/ A(1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|22|23|24|25|28|29|33|41|42) /.test(viasStr);
     });
     if (altSemPortagemOSRM) {
       rotaSemPortagensPronta = processarRotaOSRM(
@@ -851,7 +881,6 @@ export async function calcularRotasAlternativas(
     rotas.push(rotaSemPortagensPronta);
   }
 
-  // 3. Rota Sinuosa / Touring (Valhalla Motorcycle curvy -> fallback alternativa OSRM / desvio oposto)
   let rotaSinuosaPronta: RotaCompleta | null = null;
   if (
     resValhallaTouring.status === 'fulfilled' &&
