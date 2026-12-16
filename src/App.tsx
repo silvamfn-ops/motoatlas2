@@ -119,7 +119,11 @@ import {
   resumirTelemetria,
   ViagemGravada,
 } from './services/telemetryService';
-export type { PontoTelemetria, ViagemGravada };
+import {
+  avaliarTrafegoInstantaneo,
+  CondicoesClimaticasLog,
+  obterClimaAtualOpenMeteo,
+} from './services/rideConditionsService';
 
 const LOCAIS_INICIAIS: LocalPonto[] = [
   {
@@ -421,8 +425,11 @@ export default function App() {
   const [paragensEncontradas, setParagensEncontradas] = useState<ParagemRota[]>([]);
   const [aProcurarParagens, setAProcurarParagens] = useState<boolean>(false);
 
-  // Gravação ativa de telemetria
+  // Gravação ativa de telemetria (com cache leve de meteorologia Open-Meteo)
   const pontosGravacaoRef = useRef<PontoTelemetria[]>([]);
+  const climaAtualLogRef = useRef<CondicoesClimaticasLog | null>(null);
+  const ultimaConsultaClimaTsRef = useRef<number>(0);
+  const aConsultarClimaRef = useRef<boolean>(false);
   const inicioGravacaoTsRef = useRef<number>(Date.now());
   const ultimaPosicaoRef = useRef<{ lat: number; lng: number } | null>(null);
   const touchStartXRef = useRef<number | null>(null);
@@ -1259,14 +1266,56 @@ export default function App() {
             : 0;
         setVelocidadeAtualKmh(velKmh);
 
-        // Registar ponto na Blackbox se em navegação (inclui velocidade e ângulo de inclinação)
+        // Registar ponto na Blackbox se em navegação (inclui velocidade, inclinação, clima e tráfego)
         if (emNavegacao || modoConducaoLivre) {
+          const agoraMs = Date.now();
+          const climaCache = climaAtualLogRef.current;
+          const distDesdeClimaM = climaCache
+            ? calcularDistanciaMetros(climaCache.lat, climaCache.lng, coords.lat, coords.lng)
+            : Infinity;
+
+          if (
+            !aConsultarClimaRef.current &&
+            (agoraMs - ultimaConsultaClimaTsRef.current >= 15 * 60 * 1000 ||
+              distDesdeClimaM >= 12000)
+          ) {
+            aConsultarClimaRef.current = true;
+            ultimaConsultaClimaTsRef.current = agoraMs;
+            void obterClimaAtualOpenMeteo(coords.lat, coords.lng)
+              .then((resClima) => {
+                if (resClima) {
+                  climaAtualLogRef.current = resClima;
+                }
+              })
+              .finally(() => {
+                aConsultarClimaRef.current = false;
+              });
+          }
+
+          const trafegoSnap = avaliarTrafegoInstantaneo({
+            lat: coords.lat,
+            lng: coords.lng,
+            speedKmh: velKmh,
+            limiteViaKmh: limiteVia,
+            incidentesProximos: incidentesArea,
+            nivelRota: rotaSelecionada?.nivelTransito,
+            temTomTom: Boolean(tomtomKey && tomtomKey.trim()),
+          });
+
+          const cAtivo = climaAtualLogRef.current;
           pontosGravacaoRef.current.push({
             lat: coords.lat,
             lng: coords.lng,
             alt: typeof pos.coords.altitude === 'number' ? pos.coords.altitude : null,
             speedKmh: velKmh,
             leanDeg: Math.round(inclinacaoAtualRef.current),
+            tempC: cAtivo ? cAtivo.tempC : null,
+            windKmh: cAtivo ? cAtivo.ventoKmh : null,
+            humidityPct: cAtivo ? cAtivo.humidadePct : null,
+            weatherCode: cAtivo ? cAtivo.weatherCode : null,
+            weatherText: cAtivo ? cAtivo.estadoTexto : null,
+            trafficLevel: trafegoSnap.nivel,
+            trafficSource: trafegoSnap.fonte,
             timestampISO: new Date().toISOString(),
           });
         }
